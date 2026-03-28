@@ -327,8 +327,33 @@ Nhược điểm chính — eventual consistency giữa master data (PostgreSQL)
 
 ## Tài Liệu Tham Khảo
 
-[1] Hohpe, G., & Woolf, B. (2003). *Enterprise Integration Patterns*. Addison-Wesley Professional.
+### Sách & Bài Báo Học Thuật
 
-[9] Vogels, W. (2009). Eventually Consistent. *ACM Queue*, 6(6), 14–19.
+[1] Hohpe, G., & Woolf, B. (2003). *Enterprise Integration Patterns: Designing, Building, and Deploying Messaging Solutions*. Addison-Wesley Professional. ISBN: 0321200683.
+→ https://www.enterpriseintegrationpatterns.com
 
-[11] Newman, S. (2015). *Building Microservices* (Ch. 4: Integration). O'Reilly Media.
+[9] Vogels, W. (2009). Eventually Consistent. *Communications of the ACM*, 52(1), 40–44.
+→ https://dl.acm.org/doi/10.1145/1435417.1435432
+
+[11] Newman, S. (2015). *Building Microservices: Designing Fine-Grained Systems* (Ch. 4: Integration). O'Reilly Media.
+→ https://www.oreilly.com/library/view/building-microservices/9781491950340/
+
+### Tài Liệu AWS
+
+[A1] AWS. (2024). *What is AWS AppSync?* AWS AppSync Developer Guide.
+→ https://docs.aws.amazon.com/appsync/latest/devguide/what-is-appsync.html
+
+[A2] AWS. (2024). *Real-time data with AWS AppSync subscriptions*. AWS AppSync Developer Guide.
+→ https://docs.aws.amazon.com/appsync/latest/devguide/aws-appsync-real-time-data.html
+
+[A3] AWS. (2024). *What is Amazon Cognito?* Amazon Cognito Developer Guide.
+→ https://docs.aws.amazon.com/cognito/latest/developerguide/what-is-amazon-cognito.html
+
+[A4] AWS. (2024). *What is Amazon SNS?* Amazon SNS Developer Guide.
+→ https://docs.aws.amazon.com/sns/latest/dg/welcome.html
+
+[A5] AWS. (2024). *Using Lambda with Amazon SQS*. AWS Lambda Developer Guide.
+→ https://docs.aws.amazon.com/lambda/latest/dg/with-sqs.html
+
+[A6] AWS. (2024). *Amazon Aurora PostgreSQL*. Amazon Aurora User Guide.
+→ https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/Aurora.AuroraPostgreSQL.html
