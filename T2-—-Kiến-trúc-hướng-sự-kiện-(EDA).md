@@ -189,59 +189,43 @@ Mô hình: **GraphQL Mutation → Resolver Lambda → PostgreSQL + SNS → SQS �
 
 Real-time notification: **AppSync Subscription (WebSocket managed by AppSync)**
 
-```
-┌──────────────────────────────────────────────────────────────────┐
-│  CLIENT                                                          │
-│  GraphQL mutations + subscriptions (WebSocket)                   │
-└────────────────────┬─────────────────────────────────────────────┘
-                     │ JWT (Cognito)
-                     ▼
-┌──────────────────────────────────────────────────────────────────┐
-│  AWS COGNITO          →       AWS APPSYNC (GraphQL API)          │
-│  Authenticate user             Verify JWT                        │
-│  Issue JWT token               Inject identity vào resolver      │
-│                                Native WebSocket subscriptions    │
-└────────────────────┬─────────────────────────────────────────────┘
-                     │ Invoke resolver
-                     ▼
-┌──────────────────────────────────────────────────────────────────┐
-│  RESOLVER LAMBDA (per domain)  e.g. assignAction                 │
-│  1. Validate identity (từ AppSync context)                       │
-│  2. Write PostgreSQL (master data — ACID transaction)            │
-│  3. Publish event → SNS Topic                                    │
-└──────────┬───────────────────────────────────────────────────────┘
-           │                           │
-           ▼                           ▼
-  ┌─────────────────┐        ┌──────────────────┐
-  │   PostgreSQL     │        │   AWS SNS Topic  │
-  │   (Master Data) │        │   (fan-out)      │
-  └─────────────────┘        └────────┬─────────┘
-                                       │ fan-out
-                        ┌──────────────┼──────────────┐
-                        ▼              ▼              ▼
-                ┌──────────┐   ┌──────────┐   ┌──────────┐
-                │  SQS     │   │  SQS     │   │  SQS     │
-                │ (device  │   │ (audit   │   │  (...)   │
-                │  cmd)    │   │  log)    │   │          │
-                └────┬─────┘   └────┬─────┘   └──────────┘
-                     │              │
-                     ▼              ▼
-              ┌──────────┐   ┌──────────────┐
-              │  Action  │   │  Audit       │
-              │  Lambda  │   │  Lambda      │
-              │          │   │              │
-              │ device-  │   │ write audit  │
-              │ simulator│   │ log          │
-              │ 1st-party│   └──────────────┘
-              │ API      │
-              └──────────┘
-                     │
-                     ▼ AppSync Subscription
-              ┌──────────────┐
-              │   CLIENT     │
-              │  (real-time  │
-              │   update)    │
-              └──────────────┘
+```mermaid
+flowchart TD
+    Client(["🖥️ Client\nGraphQL mutations + Subscriptions"])
+    Cognito["☁️ AWS Cognito\nAuthenticate / Issue JWT"]
+    AppSync["☁️ AWS AppSync\nGraphQL API · Verify JWT\nNative WebSocket Subscriptions"]
+    Lambda["λ Resolver Lambda\nper domain — e.g. assignAction\n① Validate identity\n② Write PostgreSQL\n③ Publish SNS"]
+    PG[("🐘 PostgreSQL\nMaster Data\nACID Transactions")]
+    SNS["☁️ AWS SNS Topic\nfan-out"]
+    SQS1["☁️ SQS\ndevice-cmd queue"]
+    SQS2["☁️ SQS\naudit-log queue"]
+    SQSN["☁️ SQS\n..."]
+    ActionL["λ Action Lambda\ndevice-simulator\n1st-party API"]
+    AuditL["λ Audit Lambda\nwrite audit log"]
+
+    Client -->|"JWT"| AppSync
+    Cognito -->|"verify JWT"| AppSync
+    AppSync -->|"invoke resolver"| Lambda
+    Lambda -->|"ACID transaction"| PG
+    Lambda -->|"publish event"| SNS
+    SNS --> SQS1
+    SNS --> SQS2
+    SNS --> SQSN
+    SQS1 -->|"Event Source Mapping"| ActionL
+    SQS2 --> AuditL
+    AppSync -.->|"Subscription push\n(real-time)"| Client
+
+    style Client fill:#1a1a2e,stroke:#4a9eff,color:#fff
+    style Cognito fill:#FF9900,stroke:#FF9900,color:#000
+    style AppSync fill:#FF9900,stroke:#FF9900,color:#000
+    style Lambda fill:#FF9900,stroke:#FF9900,color:#000
+    style PG fill:#336791,stroke:#336791,color:#fff
+    style SNS fill:#FF9900,stroke:#FF9900,color:#000
+    style SQS1 fill:#FF9900,stroke:#FF9900,color:#000
+    style SQS2 fill:#FF9900,stroke:#FF9900,color:#000
+    style SQSN fill:#FF9900,stroke:#FF9900,color:#000
+    style ActionL fill:#FF9900,stroke:#FF9900,color:#000
+    style AuditL fill:#FF9900,stroke:#FF9900,color:#000
 ```
 
 ### 2.6.2 Chi Tiết Từng Bước
@@ -282,22 +266,38 @@ Real-time notification: **AppSync Subscription (WebSocket managed by AppSync)**
 
 ### 2.6.3 Sequence Diagram
 
-```
-Client        Cognito      AppSync       Resolver λ    PostgreSQL    SNS/SQS      Action λ
-  │               │             │               │             │           │              │
-  │── login ─────▶│             │               │             │           │              │
-  │◀── JWT ───────│             │               │             │           │              │
-  │               │             │               │             │           │              │
-  │── mutation ──────────────▶  │               │             │           │              │
-  │               │  verify JWT │               │             │           │              │
-  │               │◀───────────▶│               │             │           │              │
-  │               │             │── invoke ────▶│             │           │              │
-  │               │             │               │── SELECT ──▶│           │              │
-  │               │             │               │── INSERT ──▶│           │              │
-  │               │             │               │── publish ───────────▶  │              │
-  │               │             │               │             │           │── trigger ──▶│
-  │◀── result ───────────────── │               │             │           │              │
-  │  (subscription push)        │               │             │           │◀── ack ──────│
+```mermaid
+sequenceDiagram
+    participant C as 🖥️ Client
+    participant Cog as ☁️ Cognito
+    participant AS as ☁️ AppSync
+    participant RL as λ Resolver Lambda
+    participant PG as 🐘 PostgreSQL
+    participant SNS as ☁️ SNS
+    participant SQS as ☁️ SQS
+    participant AL as λ Action Lambda
+
+    C->>Cog: authenticate (username/password)
+    Cog-->>C: JWT token
+
+    C->>AS: mutation assignAction(deviceId, actionId) + JWT
+    AS->>Cog: verify JWT
+    Cog-->>AS: identity confirmed (sub, email, groups)
+    AS->>RL: invoke resolver (with identity context)
+
+    RL->>PG: SELECT — constraint check (ACID)
+    RL->>PG: INSERT action mapping (transaction)
+    PG-->>RL: commit OK
+
+    RL->>SNS: publish event {event_id, action_id, device_id, actor}
+    SNS->>SQS: fan-out to subscribers
+
+    AS-->>C: mutation result + subscription push (real-time)
+
+    SQS->>AL: trigger (Event Source Mapping)
+    AL->>AL: idempotency check (event_id)
+    AL->>AL: send command to device / 1st-party API
+    AL-->>SQS: ack (message deleted from queue)
 ```
 
 ### 2.6.4 Xử Lý Lỗi
