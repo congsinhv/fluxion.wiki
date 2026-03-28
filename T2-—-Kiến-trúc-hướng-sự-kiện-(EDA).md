@@ -22,9 +22,9 @@ Newman (2015) trong *Building Microservices*, Chương 4, nhận định giao ti
 Thực thể phát hiện thay đổi trạng thái và phát ra thông điệp sự kiện. Producer hoàn toàn không biết về sự tồn tại của Consumer.
 
 **Ví dụ trong Fluxion:**
-- REST API endpoint phát sinh sự kiện `employee.profile.updated`
+- AppSync resolver (Lambda) nhận GraphQL mutation và phát sinh sự kiện `action.assigned`
 - Scheduler phát sinh `data.sync.scheduled` theo chu kỳ
-- UI dashboard phát sinh `user.action.bulk_import` khi upload CSV
+- Bulk import handler phát sinh `user.action.bulk_import` khi upload dữ liệu
 
 #### 2. Event Channel (Kênh Truyền Sự Kiện)
 
@@ -34,15 +34,15 @@ Hạ tầng trung gian tiếp nhận, buffer, định tuyến, và phân phối 
 - **Point-to-Point Queue:** Một sự kiện → một Consumer (AWS SQS)
 - **Publish-Subscribe Topic:** Một sự kiện → tất cả Consumer đăng ký (AWS SNS, Kafka topic)
 
-**Trong Fluxion:** AWS SQS đóng vai trò Event Channel, đảm bảo at-least-once delivery từ API layer tới Lambda processor.
+**Trong Fluxion:** SNS + SQS kết hợp theo pattern fan-out — Lambda publish lên SNS topic, SNS phân phối tới một hoặc nhiều SQS queue subscriber. Mỗi queue trigger một Action Lambda xử lý side-effect riêng biệt.
 
 #### 3. Event Consumer (Bộ Tiêu Thụ Sự Kiện)
 
 Thành phần lắng nghe Event Channel và thực thi logic nghiệp vụ khi nhận sự kiện. Phản ứng bất đồng bộ, không block Producer.
 
 **Ví dụ trong Fluxion:**
-- Lambda function xử lý nghiệp vụ và ghi vào DynamoDB
-- WebSocket notification service đẩy thông báo real-time tới client
+- Action Lambda tiêu thụ event từ SQS, gửi command tới device-simulator hoặc 1st-party API
+- AppSync Subscription tự động notify client real-time khi mutation hoàn tất
 
 ---
 
@@ -107,7 +107,7 @@ Kho lưu trữ tối ưu cho **append-only writes** và **sequential reads**. Đ
 3. **Khôi phục trạng thái:** Rollback bằng cách replay đến thời điểm trước lỗi
 4. **Tích hợp EDA:** Sự kiện được lưu *và đồng thời* phát ra cho Consumer qua broker
 
-> **Lưu ý:** Fluxion sử dụng **DynamoDB** (current state store) + **SQS event log** — hybrid approach đơn giản hơn pure Event Sourcing, phù hợp nguyên tắc YAGNI.
+> **Lưu ý:** Fluxion sử dụng **PostgreSQL** (current state store) + **SNS/SQS event log** — hybrid approach đơn giản hơn pure Event Sourcing, phù hợp nguyên tắc YAGNI.
 
 ---
 
@@ -129,22 +129,22 @@ Kho lưu trữ tối ưu cho **append-only writes** và **sequential reads**. Đ
 | **DLQ** | Native | Hỗ trợ | DLQ topic |
 | **Phù hợp** | Serverless, AWS-native | On-premise, routing phức tạp | Big data, event replay |
 
-### 2.4.2 Lý Do Chọn AWS SQS
+### 2.4.2 Lý Do Chọn AWS SNS + SQS
 
-**1. Native Lambda Integration**
-SQS Event Source Mapping — Lambda auto polling/invocation, không cần code polling thủ công. AWS quản lý concurrency, batch size, retry, visibility timeout.
+**1. Fan-out với SNS**
+SNS Topic cho phép một sự kiện được phân phối đồng thời tới nhiều SQS queue — mỗi queue phục vụ một loại side-effect độc lập (device-simulator, 1st-party API, audit log). Thêm subscriber mới không cần thay đổi Lambda publisher.
 
-**2. Zero Ops**
+**2. Native Lambda Integration (SQS)**
+SQS Event Source Mapping — Lambda auto trigger, không cần polling thủ công. AWS quản lý concurrency, batch size, retry, visibility timeout.
+
+**3. Zero Ops**
 Fully managed — không provision, upgrade, monitor server. Kafka cần ZooKeeper/KRaft cluster; RabbitMQ cần server management.
 
-**3. Phù Hợp Quy Mô MDM**
-CRUD dữ liệu gốc, không phải streaming analytics. Kafka throughput triệu msg/s là overkill. YAGNI — SQS đủ capability.
-
-**4. FIFO Ordering**
-SQS FIFO Queue: exactly-once processing + ordering theo Message Group ID. Thay đổi trên cùng `entity_id` xử lý tuần tự, entity khác nhau song song.
+**4. Phù Hợp Quy Mô MDM**
+CRUD dữ liệu gốc, không phải streaming analytics. Kafka throughput triệu msg/s là overkill. YAGNI — SNS + SQS đủ capability cho MDM workflow.
 
 **5. Chi Phí Tối Ưu**
-$0.40/triệu msg. Free tier: 1 triệu msg/tháng. Không minimum fee, không chi phí idle.
+SNS: $0.50/1M notification. SQS: $0.40/1M msg. Free tier đủ cho giai đoạn đầu.
 
 ---
 
@@ -156,28 +156,28 @@ $0.40/triệu msg. Free tier: 1 triệu msg/tháng. Không minimum fee, không c
 |---|---|
 | **Source-Target Decoupling** | Hệ thống nguồn (ERP, CRM, HRM) chỉ đẩy event vào queue, không cần kết nối trực tiếp |
 | **Audit Trail** | Mỗi thay đổi = event với metadata (timestamp, actor, payload diff) — đáp ứng GDPR, SOX |
-| **Async Processing** | Validation, deduplication, enrichment xử lý nền; không block user |
+| **Async Processing** | Side-effects (device commands, API calls) xử lý nền; không block mutation response |
 | **High Resilience** | Downstream down → event giữ trong SQS (14 ngày) → xử lý khi phục hồi |
-| **Real-time Updates** | WebSocket push trạng thái tới client ngay khi data persist |
+| **Real-time Updates** | AppSync Subscription tự động push mutation result tới client qua WebSocket managed |
 
 ### 2.5.2 Hạn Chế
 
 **Eventual Consistency**
-Vogels (2009): storage system guarantees eventually all accesses return last updated value [9]. Trong MDM: sau update, một số thành phần có thể đọc giá trị cũ trong thời gian ngắn.
+Vogels (2009): storage system guarantees eventually all accesses return last updated value [9]. Trong MDM: sau khi action được assign vào device trong PostgreSQL, các side-effect (device command) được xử lý bất đồng bộ — trạng thái device có thể chưa phản ánh ngay.
 
 Biện pháp giảm thiểu Fluxion:
-- **Idempotent handlers:** `event_id` duy nhất, kiểm tra trùng trước khi ghi
-- **DynamoDB Conditional Writes:** `ConditionExpression` ngăn race condition
-- **WebSocket notification:** Thông báo ngay khi persist, giảm inconsistency window
+- **Idempotent handlers:** `event_id` duy nhất, Lambda kiểm tra trùng trước khi gửi command
+- **PostgreSQL transactions:** ACID guarantee khi ghi master data, ngăn partial write
+- **AppSync Subscription:** Notify client ngay khi mutation hoàn tất, trước khi async side-effects xong
 
 **Phức Tạp Debug**
 Luồng phi tuyến tính → cần distributed tracing (AWS X-Ray) + structured logging với correlation ID.
 
 **Idempotency Bắt Buộc**
-SQS Standard = at-least-once delivery → message có thể nhận nhiều lần → handler phải idempotent.
+SQS = at-least-once delivery → message có thể nhận nhiều lần → Action Lambda phải idempotent (kiểm tra trạng thái device trước khi gửi command).
 
 **Strong Consistency Exceptions**
-Một số thao tác cần strong consistency (kiểm tra trùng mã nhân viên) → xử lý đồng bộ tại API layer trước khi phát event.
+Một số thao tác cần strong consistency (kiểm tra trùng mã device) → xử lý đồng bộ trong PostgreSQL transaction tại resolver Lambda, trước khi publish event.
 
 ---
 
@@ -185,107 +185,143 @@ Một số thao tác cần strong consistency (kiểm tra trùng mã nhân viên
 
 ### 2.6.1 Kiến Trúc Tổng Quan
 
-Mô hình: **Command → Queue → Process → Notify**
-Stack: **AWS SQS → Lambda → DynamoDB → WebSocket (API Gateway)**
+Mô hình: **GraphQL Mutation → Resolver Lambda → PostgreSQL + SNS → SQS → Action Lambda → Side Effects**
+
+Real-time notification: **AppSync Subscription (WebSocket managed by AppSync)**
 
 ```
-┌──────────────┐    HTTP POST     ┌──────────────┐
-│   Client     │ ────────────────▶│  REST API    │
-│  (Browser)   │                  │  (API GW)    │
-└──────────────┘                  └──────┬───────┘
-        ▲                                │
-        │                                │ SendMessage
-        │ WebSocket                      ▼
-        │ Notification          ┌──────────────────┐
-        │                       │    AWS SQS       │
-        │                       │  (FIFO Queue)    │
-        │                       └──────┬───────────┘
-        │                              │ Event Source
-        │                              │ Mapping
-        │                              ▼
-        │                       ┌──────────────────┐
-        │                       │  AWS Lambda      │
-        │                       │  (Processor)     │
-        │                       └──────┬───────────┘
-        │                              │ Write/Read
-        │                              ▼
-        │                       ┌──────────────────┐
-        │                       │   DynamoDB       │
-        │                       │  (Master Data)   │
-        │                       └──────┬───────────┘
-        │                              │ Post-Processing
-        │                       ┌──────▼───────────┐
-        └───────────────────────│  Notification    │
-                                │  Lambda + WS     │
-                                └──────────────────┘
+┌──────────────────────────────────────────────────────────────────┐
+│  CLIENT                                                          │
+│  GraphQL mutations + subscriptions (WebSocket)                   │
+└────────────────────┬─────────────────────────────────────────────┘
+                     │ JWT (Cognito)
+                     ▼
+┌──────────────────────────────────────────────────────────────────┐
+│  AWS COGNITO          →       AWS APPSYNC (GraphQL API)          │
+│  Authenticate user             Verify JWT                        │
+│  Issue JWT token               Inject identity vào resolver      │
+│                                Native WebSocket subscriptions    │
+└────────────────────┬─────────────────────────────────────────────┘
+                     │ Invoke resolver
+                     ▼
+┌──────────────────────────────────────────────────────────────────┐
+│  RESOLVER LAMBDA (per domain)  e.g. assignAction                 │
+│  1. Validate identity (từ AppSync context)                       │
+│  2. Write PostgreSQL (master data — ACID transaction)            │
+│  3. Publish event → SNS Topic                                    │
+└──────────┬───────────────────────────────────────────────────────┘
+           │                           │
+           ▼                           ▼
+  ┌─────────────────┐        ┌──────────────────┐
+  │   PostgreSQL     │        │   AWS SNS Topic  │
+  │   (Master Data) │        │   (fan-out)      │
+  └─────────────────┘        └────────┬─────────┘
+                                       │ fan-out
+                        ┌──────────────┼──────────────┐
+                        ▼              ▼              ▼
+                ┌──────────┐   ┌──────────┐   ┌──────────┐
+                │  SQS     │   │  SQS     │   │  SQS     │
+                │ (device  │   │ (audit   │   │  (...)   │
+                │  cmd)    │   │  log)    │   │          │
+                └────┬─────┘   └────┬─────┘   └──────────┘
+                     │              │
+                     ▼              ▼
+              ┌──────────┐   ┌──────────────┐
+              │  Action  │   │  Audit       │
+              │  Lambda  │   │  Lambda      │
+              │          │   │              │
+              │ device-  │   │ write audit  │
+              │ simulator│   │ log          │
+              │ 1st-party│   └──────────────┘
+              │ API      │
+              └──────────┘
+                     │
+                     ▼ AppSync Subscription
+              ┌──────────────┐
+              │   CLIENT     │
+              │  (real-time  │
+              │   update)    │
+              └──────────────┘
 ```
 
 ### 2.6.2 Chi Tiết Từng Bước
 
-**Bước 1 — Command (API Layer)**
-- Client gửi `POST /api/employees/{id}/update` tới API Gateway
-- Xác thực JWT, validate payload
-- Synchronous check: strong-consistency constraints (mã không trùng)
-- Tạo `CommandMessage`: `event_id` (UUIDv4), `entity_id`, `actor_id`, `timestamp`, `payload`
-- Gửi vào SQS FIFO Queue với `MessageGroupId = entity_id`
-- Trả HTTP **202 Accepted** ngay lập tức
+**Bước 1 — Authentication (Cognito)**
+- Client authenticate với Cognito User Pool
+- Cognito trả về JWT (ID token + Access token)
+- Client include JWT trong mọi AppSync request
 
-**Bước 2 — Buffering (SQS FIFO)**
-- Exactly-once processing trong MessageGroupId
-- Ordering guarantee: thay đổi trên cùng `entity_id` xử lý đúng thứ tự
-- Durability: lưu tối đa 14 ngày
-- DLQ: sau N lần retry thất bại → chuyển DLQ → alert → manual review
+**Bước 2 — GraphQL Mutation (AppSync)**
+- Client gửi mutation: `assignAction(deviceId, actionId)`
+- AppSync verify JWT với Cognito
+- AppSync inject identity (`sub`, `email`, `groups`) vào resolver context
+- Invoke Resolver Lambda với đầy đủ identity context
 
-**Bước 3 — Processing (Lambda)**
-- Auto-trigger bởi Event Source Mapping
-- Idempotency check: tra cứu `event_id` trong DynamoDB
-- Business logic: transformation, enrichment, validation
-- Write DynamoDB với `ConditionExpression` (optimistic locking)
-- Ghi audit log
-- Phát `RECORD_PROCESSED` event
+**Bước 3 — Business Logic (Resolver Lambda)**
+- Validate identity: user có quyền assign action cho device này?
+- Synchronous check: strong-consistency constraints trong PostgreSQL (e.g., action chưa được assign cho device khác)
+- Write PostgreSQL: ghi `action_id → device_id` mapping trong transaction
+- Publish SNS: `{ event_id, action_id, device_id, actor, timestamp, payload }`
+- Return mutation result → AppSync → Client
 
-**Bước 4 — Persistence (DynamoDB)**
-- Single-table design: partition key = entity type, sort key = entity ID
-- DynamoDB Streams: capture write events cho downstream
-- PITR: khôi phục tới bất kỳ thời điểm nào trong 35 ngày
+**Bước 4 — Fan-out (SNS → SQS)**
+- SNS nhận event, phân phối đồng thời tới tất cả SQS subscriber
+- Mỗi SQS queue phục vụ một loại processing độc lập
+- Messages được buffer tối đa 14 ngày; retry tự động nếu consumer lỗi
 
-**Bước 5 — Notification (WebSocket)**
-- Tra cứu `connection_id` của clients theo dõi entity
-- Gọi API Gateway WebSocket: `POST /@connections/{connectionId}`
-- Client nhận notification, cập nhật UI ngay lập tức
+**Bước 5 — Side Effects (Action Lambda)**
+- SQS trigger Action Lambda (Event Source Mapping)
+- Idempotency check: kiểm tra `event_id` đã xử lý chưa
+- Gửi command tới device-simulator hoặc 1st-party API
+- Cập nhật device status nếu cần
+
+**Bước 6 — Real-time Notification (AppSync Subscription)**
+- AppSync natively quản lý WebSocket connection
+- Khi mutation hoàn tất (Bước 3), AppSync tự động push result tới tất cả clients đang subscribe
+- Không cần Lambda riêng cho notification — AppSync xử lý toàn bộ
 
 ### 2.6.3 Sequence Diagram
 
 ```
-Client          API GW (REST)     SQS FIFO       Lambda          DynamoDB       API GW (WS)
-  │                  │                │               │                │                │
-  │── POST update ──▶│                │               │                │                │
-  │                  │─ SendMessage ─▶│               │                │                │
-  │◀── 202 Accepted ─│                │               │                │                │
-  │                  │                │── Trigger ───▶│                │                │
-  │                  │                │               │── idempotency ▶│                │
-  │                  │                │               │── PutItem ────▶│                │
-  │                  │                │               │   (with cond.) │                │
-  │                  │                │               │── PostToConnection ────────────▶│
-  │                  │                │               │                │                │─▶ Client
+Client        Cognito      AppSync       Resolver λ    PostgreSQL    SNS/SQS      Action λ
+  │               │             │               │             │           │              │
+  │── login ─────▶│             │               │             │           │              │
+  │◀── JWT ───────│             │               │             │           │              │
+  │               │             │               │             │           │              │
+  │── mutation ──────────────▶  │               │             │           │              │
+  │               │  verify JWT │               │             │           │              │
+  │               │◀───────────▶│               │             │           │              │
+  │               │             │── invoke ────▶│             │           │              │
+  │               │             │               │── SELECT ──▶│           │              │
+  │               │             │               │── INSERT ──▶│           │              │
+  │               │             │               │── publish ───────────▶  │              │
+  │               │             │               │             │           │── trigger ──▶│
+  │◀── result ───────────────── │               │             │           │              │
+  │  (subscription push)        │               │             │           │◀── ack ──────│
 ```
 
 ### 2.6.4 Xử Lý Lỗi
 
 | Tình huống | Hành vi |
 |---|---|
-| Lambda timeout/crash | Visibility timeout hết → message trở lại queue → retry |
-| DynamoDB write conflict | Lambda exception → SQS retry với exponential backoff |
-| N lần retry thất bại | Message → DLQ → CloudWatch alert → manual review |
-| WebSocket đóng | `GoneException` → xóa `connection_id` → bỏ qua notify |
+| Resolver Lambda lỗi | AppSync trả error → client nhận GraphQL error response |
+| PostgreSQL transaction fail | Lambda rollback, throw exception, không publish SNS |
+| SNS delivery fail | SNS retry theo policy; sau max retries → SQS DLQ |
+| Action Lambda timeout | SQS visibility timeout hết → message trở lại queue → retry |
+| N lần retry thất bại | Message → DLQ → CloudWatch alarm → manual review |
+| Device API unreachable | Action Lambda exception → SQS retry với exponential backoff |
 
 ---
 
 ## 2.7 Tổng Kết
 
-EDA cung cấp nền tảng kiến trúc phù hợp cho MDM hiện đại: mở rộng linh hoạt, bền vững dữ liệu, tích hợp đa hệ thống. Sự kết hợp **SQS + Lambda + DynamoDB + WebSocket** trong Fluxion thể hiện EDA serverless: tối giản vận hành, tối ưu chi phí, tận dụng managed services.
+EDA cung cấp nền tảng kiến trúc phù hợp cho MDM hiện đại. Fluxion kết hợp:
+- **AppSync + Cognito** — GraphQL API với auth managed, native real-time subscription
+- **Lambda per domain** — resolver tách biệt theo domain, dễ scale và maintain
+- **PostgreSQL** — ACID transactions đảm bảo tính toàn vẹn master data
+- **SNS + SQS** — fan-out pattern cho side-effects bất đồng bộ, loosely coupled
 
-Nhược điểm chính — eventual consistency — được xử lý qua: FIFO ordering, idempotent handlers, conditional writes, và WebSocket real-time notification để thu hẹp inconsistency window.
+Nhược điểm chính — eventual consistency giữa master data (PostgreSQL) và device state — được chấp nhận trong MDM context: mutation result được confirm ngay lập tức qua AppSync subscription, còn device command execution là async side-effect không block user workflow.
 
 ---
 
@@ -296,11 +332,3 @@ Nhược điểm chính — eventual consistency — được xử lý qua: FIFO
 [9] Vogels, W. (2009). Eventually Consistent. *ACM Queue*, 6(6), 14–19.
 
 [11] Newman, S. (2015). *Building Microservices* (Ch. 4: Integration). O'Reilly Media.
-
----
-
-## Câu Hỏi Chưa Giải Quyết
-
-1. Fluxion dùng DynamoDB Streams trigger notification Lambda, hay notification từ processing Lambda trực tiếp?
-2. SQS Standard hay FIFO Queue? Nếu Standard → nhấn mạnh at-least-once + idempotency thay vì exactly-once.
-3. Có sử dụng EventBridge/SNS fan-out không, hay toàn bộ routing qua SQS?
