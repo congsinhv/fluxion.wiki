@@ -188,45 +188,7 @@ Một số thao tác cần strong consistency (kiểm tra trùng mã device) →
 Mô hình: **GraphQL Mutation → Resolver Lambda → PostgreSQL + SNS → SQS → Action Lambda → Side Effects**
 
 Real-time notification: **AppSync Subscription (WebSocket managed by AppSync)**
-
-```mermaid
-flowchart TD
-    Client(["🖥️ Client\nGraphQL mutations + Subscriptions"])
-    Cognito["☁️ AWS Cognito\nAuthenticate / Issue JWT"]
-    AppSync["☁️ AWS AppSync\nGraphQL API · Verify JWT\nNative WebSocket Subscriptions"]
-    Lambda["λ Resolver Lambda\nper domain — e.g. assignAction\n① Validate identity\n② Write PostgreSQL\n③ Publish SNS"]
-    PG[("🐘 PostgreSQL\nMaster Data\nACID Transactions")]
-    SNS["☁️ AWS SNS Topic\nfan-out"]
-    SQS1["☁️ SQS\ndevice-cmd queue"]
-    SQS2["☁️ SQS\naudit-log queue"]
-    SQSN["☁️ SQS\n..."]
-    ActionL["λ Action Lambda\ndevice-simulator\n1st-party API"]
-    AuditL["λ Audit Lambda\nwrite audit log"]
-
-    Client -->|"JWT"| AppSync
-    Cognito -->|"verify JWT"| AppSync
-    AppSync -->|"invoke resolver"| Lambda
-    Lambda -->|"ACID transaction"| PG
-    Lambda -->|"publish event"| SNS
-    SNS --> SQS1
-    SNS --> SQS2
-    SNS --> SQSN
-    SQS1 -->|"Event Source Mapping"| ActionL
-    SQS2 --> AuditL
-    AppSync -.->|"Subscription push\n(real-time)"| Client
-
-    style Client fill:#1a1a2e,stroke:#4a9eff,color:#fff
-    style Cognito fill:#FF9900,stroke:#FF9900,color:#000
-    style AppSync fill:#FF9900,stroke:#FF9900,color:#000
-    style Lambda fill:#FF9900,stroke:#FF9900,color:#000
-    style PG fill:#336791,stroke:#336791,color:#fff
-    style SNS fill:#FF9900,stroke:#FF9900,color:#000
-    style SQS1 fill:#FF9900,stroke:#FF9900,color:#000
-    style SQS2 fill:#FF9900,stroke:#FF9900,color:#000
-    style SQSN fill:#FF9900,stroke:#FF9900,color:#000
-    style ActionL fill:#FF9900,stroke:#FF9900,color:#000
-    style AuditL fill:#FF9900,stroke:#FF9900,color:#000
-```
+<img width="710" height="376" alt="image" src="https://github.com/user-attachments/assets/4abb9b22-c324-4cf2-833c-dbe55522702b" />
 
 ### 2.6.2 Chi Tiết Từng Bước
 
