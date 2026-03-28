@@ -1,0 +1,8 @@
+# Fluxion Wiki
+
+Tài liệu nghiên cứu và phân tích cho dự án Fluxion — Hệ thống Quản lý Dữ liệu Gốc (MDM).
+
+## Mục Lục
+
+### Chương 2: Cơ Sở Lý Thuyết
+- [[T2 — Kiến trúc hướng sự kiện (EDA)]]
