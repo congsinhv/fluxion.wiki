@@ -185,7 +185,7 @@ Một số thao tác cần strong consistency (kiểm tra trùng mã device) →
 
 ### 2.6.1 Kiến Trúc Tổng Quan
 
-Mô hình: **GraphQL Mutation → Resolver Lambda → PostgreSQL + SNS → SQS → Action Lambda → Side Effects**
+Mô hình: **GraphQL Mutation → action-resolver → action-trigger-sqs → action-trigger Lambda → RDS + SNS (fan-out) → SQS → Action Lambda → Side Effects**
 
 Real-time notification: **AppSync Subscription (WebSocket managed by AppSync)**
 <img width="710" height="376" alt="image" src="https://github.com/user-attachments/assets/4abb9b22-c324-4cf2-833c-dbe55522702b" />
@@ -203,28 +203,32 @@ Real-time notification: **AppSync Subscription (WebSocket managed by AppSync)**
 - AppSync inject identity (`sub`, `email`, `groups`) vào resolver context
 - Invoke Resolver Lambda với đầy đủ identity context
 
-**Bước 3 — Business Logic (Resolver Lambda)**
+**Bước 3 — action-resolver Lambda**
 - Validate identity: user có quyền assign action cho device này?
-- Synchronous check: strong-consistency constraints trong PostgreSQL (e.g., action chưa được assign cho device khác)
-- Write PostgreSQL: ghi `action_id → device_id` mapping trong transaction
-- Publish SNS: `{ event_id, action_id, device_id, actor, timestamp, payload }`
-- Return mutation result → AppSync → Client
+- Publish `action-trigger-sqs`: `{ event_id, action_id, device_id, actor, timestamp }`
+- Return mutation result → AppSync → Client (subscription push ngay lập tức)
 
-**Bước 4 — Fan-out (SNS → SQS)**
-- SNS nhận event, phân phối đồng thời tới tất cả SQS subscriber
-- Mỗi SQS queue phục vụ một loại processing độc lập
+**Bước 4 — action-trigger Lambda (async)**
+- SQS Event Source Mapping trigger `action-trigger` Lambda
+- Write RDS: ghi `action_id → device_id` mapping trong transaction
+- Publish `device-event-sns`: `{ event_id, action_id, device_id, payload }`
+
+**Bước 5 — Fan-out (SNS → SQS)**
+- `device-event-sns` phân phối đồng thời tới tất cả SQS subscriber:
+  - `ios-process-action-sqs`
+  - `other-provisioning-process-action-sqs`
 - Messages được buffer tối đa 14 ngày; retry tự động nếu consumer lỗi
 
-**Bước 5 — Side Effects (Action Lambda)**
+**Bước 6 — Action Lambda (Side Effects)**
 - SQS trigger Action Lambda (Event Source Mapping)
 - Idempotency check: kiểm tra `event_id` đã xử lý chưa
-- Gửi command tới device-simulator hoặc 1st-party API
+- Gửi command tới ios-3rd-party hoặc provisioning service
 - Cập nhật device status nếu cần
 
-**Bước 6 — Real-time Notification (AppSync Subscription)**
+**Real-time Notification (AppSync Subscription)**
 - AppSync natively quản lý WebSocket connection
-- Khi mutation hoàn tất (Bước 3), AppSync tự động push result tới tất cả clients đang subscribe
-- Không cần Lambda riêng cho notification — AppSync xử lý toàn bộ
+- Push mutation result tới client ngay sau Bước 3 — không chờ async side-effects
+- Không cần Lambda riêng cho notification
 
 ### 2.6.3 Sequence Diagram
 
@@ -233,11 +237,13 @@ sequenceDiagram
     participant C as 🖥️ Client
     participant Cog as ☁️ Cognito
     participant AS as ☁️ AppSync
-    participant RL as λ Resolver Lambda
-    participant PG as 🐘 PostgreSQL
-    participant SNS as ☁️ SNS
-    participant SQS as ☁️ SQS
-    participant AL as λ Action Lambda
+    participant AR as λ action-resolver
+    participant SQS1 as ☁️ action-trigger-sqs
+    participant ATL as λ action-trigger
+    participant PG as 🐘 RDS (PostgreSQL)
+    participant SNS as ☁️ device-event-sns
+    participant SQS2 as ☁️ ios-process-action-sqs
+    participant AL as λ ios-process-action
 
     C->>Cog: authenticate (username/password)
     Cog-->>C: JWT token
@@ -245,33 +251,37 @@ sequenceDiagram
     C->>AS: mutation assignAction(deviceId, actionId) + JWT
     AS->>Cog: verify JWT
     Cog-->>AS: identity confirmed (sub, email, groups)
-    AS->>RL: invoke resolver (with identity context)
+    AS->>AR: invoke resolver (with identity context)
 
-    RL->>PG: SELECT — constraint check (ACID)
-    RL->>PG: INSERT action mapping (transaction)
-    PG-->>RL: commit OK
+    AR->>AR: validate identity & permissions
+    AR->>SQS1: publish {event_id, action_id, device_id, actor}
+    AR-->>AS: mutation result
+    AS-->>C: subscription push (real-time)
 
-    RL->>SNS: publish event {event_id, action_id, device_id, actor}
-    SNS->>SQS: fan-out to subscribers
+    Note over SQS1,ATL: async — không block client response
+    SQS1->>ATL: trigger (Event Source Mapping)
+    ATL->>PG: INSERT action mapping (transaction)
+    PG-->>ATL: commit OK
+    ATL->>SNS: publish device event
 
-    AS-->>C: mutation result + subscription push (real-time)
-
-    SQS->>AL: trigger (Event Source Mapping)
+    SNS->>SQS2: fan-out to subscribers
+    SQS2->>AL: trigger (Event Source Mapping)
     AL->>AL: idempotency check (event_id)
-    AL->>AL: send command to device / 1st-party API
-    AL-->>SQS: ack (message deleted from queue)
+    AL->>AL: send command to ios-3rd-party API
+    AL-->>SQS2: ack
 ```
 
 ### 2.6.4 Xử Lý Lỗi
 
 | Tình huống | Hành vi |
 |---|---|
-| Resolver Lambda lỗi | AppSync trả error → client nhận GraphQL error response |
-| PostgreSQL transaction fail | Lambda rollback, throw exception, không publish SNS |
-| SNS delivery fail | SNS retry theo policy; sau max retries → SQS DLQ |
-| Action Lambda timeout | SQS visibility timeout hết → message trở lại queue → retry |
+| action-resolver lỗi | AppSync trả error → client nhận GraphQL error response; không publish SQS |
+| action-trigger-sqs publish fail | action-resolver throw exception → AppSync error → client retry |
+| action-trigger RDS transaction fail | action-trigger throw exception → SQS visibility timeout → retry |
+| device-event-sns publish fail | action-trigger retry; sau max retries → message vào DLQ |
+| ios-process-action timeout | SQS visibility timeout hết → message trở lại queue → retry |
 | N lần retry thất bại | Message → DLQ → CloudWatch alarm → manual review |
-| Device API unreachable | Action Lambda exception → SQS retry với exponential backoff |
+| ios-3rd-party API unreachable | Action Lambda exception → SQS retry với exponential backoff |
 
 ---
 
