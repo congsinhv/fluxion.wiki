@@ -188,7 +188,7 @@ Một số thao tác cần strong consistency (kiểm tra trùng mã device) →
 Mô hình: **GraphQL Mutation → action-resolver → action-trigger-sqs → action-trigger Lambda → RDS + SNS (fan-out) → SQS → Action Lambda → Side Effects**
 
 Real-time notification: **AppSync Subscription (WebSocket managed by AppSync)**
-<img width="710" height="376" alt="image" src="https://github.com/user-attachments/assets/4abb9b22-c324-4cf2-833c-dbe55522702b" />
+<img width="658" height="311" alt="image" src="https://github.com/user-attachments/assets/a461c17a-8ca0-44d7-934d-d990c0e76203" />
 
 ### 2.6.2 Chi Tiết Từng Bước
 
