@@ -293,16 +293,14 @@ Serverless/FaaS là lựa chọn phù hợp cho xử lý lệnh MDM vì workload
 
 ## 2.10 Container Orchestration: ECS Fargate Cho Long-Running Services
 
-### 2.10.1 Tại Sao Gateway Services Cần Long-Running Container
+### 2.10.1 Tại Sao checkin-ecs Cần Long-Running Container
 
-Fluxion có các dịch vụ Gateway đặc thù:
-- **APNS Gateway:** Duy trì kết nối TCP liên tục với Apple Push Notification Service
-- **DEP Server:** Xử lý luồng enrollment dài từ thiết bị mới, cần session state
+Trong Fluxion, `checkin-ecs` là dịch vụ ECS Fargate đóng vai trò **nhận callback từ thiết bị iOS** sau khi device thực thi MDM command và trả về kết quả. Dịch vụ này cập nhật device status vào RDS PostgreSQL.
 
-Cả hai loại dịch vụ có đặc điểm:
-- Thời gian sống dài — cần chạy liên tục
-- Trạng thái kết nối — duy trì TCP connection pool với Apple servers
-- Không phù hợp với mô hình invocation-per-request của Lambda
+`checkin-ecs` có đặc điểm không phù hợp với Lambda:
+- **Incoming connections liên tục:** Phải lắng nghe callback từ device bất kỳ lúc nào — không theo trigger cụ thể
+- **Thời gian sống dài:** Cần chạy liên tục 24/7 như một HTTP server
+- **Không phù hợp với mô hình invocation-per-request của Lambda:** Lambda là outbound call, không phải inbound listener
 
 ### 2.10.2 AWS ECS và Fargate
 
@@ -334,16 +332,17 @@ ECS Service Scheduler đảm bảo số lượng task mong muốn (*desired coun
 - **Rolling deployment:** Cập nhật không gián đoạn khi deploy phiên bản mới
 - **Service discovery:** Tích hợp với AWS Cloud Map hoặc ALB
 
-### 2.10.5 Tích Hợp Gateway Fargate Với Pipeline
+### 2.10.5 Tích Hợp checkin-ecs Với Pipeline
 
 Luồng tích hợp trong Fluxion:
 
 1. `action-trigger` Lambda publish event vào SNS `device-event-sns`
-2. `ios-process-action` Lambda nhận event, gọi APNS API để gửi MDM push notification
-3. Thiết bị iOS nhận push notification, kết nối đến MDM server (ECS Fargate Gateway)
-4. Gateway xử lý MDM protocol (check-in, command response), ghi kết quả vào RDS PostgreSQL
+2. `ios-process-action-sqs` chuyển event đến `ios-process-action` Lambda
+3. `ios-process-action` Lambda gửi MDM command xuống thiết bị qua `ios-3rd-party` (APNS)
+4. Thiết bị iOS thực thi command, gửi callback response về `checkin-ecs`
+5. `checkin-ecs` xử lý callback và cập nhật device status vào RDS PostgreSQL
 
-Điểm quan trọng: `ios-process-action` Lambda chỉ *kích hoạt* push notification (ngắn hạn, phù hợp Lambda), trong khi Gateway Fargate xử lý toàn bộ *MDM protocol session* với thiết bị (dài hạn, phù hợp Fargate).
+Điểm quan trọng: `ios-process-action` Lambda đảm nhận việc *gửi command xuống device* (short-lived, phù hợp Lambda), trong khi `checkin-ecs` (ECS Fargate) là endpoint *hứng callback* từ device — cần long-running để lắng nghe incoming connections liên tục.
 
 ---
 
