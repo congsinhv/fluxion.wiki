@@ -238,13 +238,13 @@ MDM cloud **Apple-only** nhắm SMB/mid-market. ~200+ pre-built automations ("Bl
 | Fleet | Free/Paid tiers | Free self-hosted; Premium tuỳ chỉnh |
 | Mosyle | Per-device | ~$1/device/tháng (business) |
 | Kandji | Per-device | ~$3,20/device/tháng (macOS) |
-| Fluxion | Self-hosted serverless | **~$0,46/device/tháng (100 devices) — xem chi tiết bên dưới** |
+| Fluxion | Open-source, self-hosted | **Chi phí vận hành AWS: ~$46–62/tháng (xem mục 6.5)** |
 
 *Bảng 4: So sánh pricing model*
 
-### 6.5 Chi Tiết Chi Phí AWS của Fluxion
+### 6.5 Ước Tính Chi Phí Vận Hành AWS của Fluxion
 
-Fluxion sử dụng mô hình **pay-per-use serverless** — không có licensing fee (open-source). Chi phí hoàn toàn là hạ tầng AWS.
+Fluxion là **đồ án tốt nghiệp mã nguồn mở** — không có licensing fee hay mô hình pricing thương mại. Phần này ước tính **chi phí vận hành hạ tầng AWS** để so sánh tương đối với chi phí sử dụng các giải pháp thương mại.
 
 **Giả định:** Mỗi device check-in 24 lần/ngày (mỗi giờ), mỗi check-in = 1 Lambda invoke + 1 SQS message + 1 AppSync query. 1 admin sử dụng dashboard 4h/ngày. Region us-east-1.
 
@@ -260,14 +260,14 @@ Fluxion sử dụng mô hình **pay-per-use serverless** — không có licensin
 | **Tổng (không gồm LLM)** | **~$46** | **~$50** | **~$62** |
 | **Chi phí/device/tháng** | **~$0,46** | **~$0,10** | **~$0,06** |
 
-*Bảng 4b: Ước tính chi phí AWS của Fluxion*
+*Bảng 4b: Ước tính chi phí vận hành AWS của Fluxion*
 
 **Nhận xét:**
-- RDS + ECS Fargate chiếm ~94% tổng chi phí ở quy mô nhỏ (100 devices). Lambda/SQS/AppSync gần như không đáng kể cho đến 10.000+ devices.
-- Chi phí biên (*marginal cost*) mỗi device thêm vào < $0,01/tháng — rất thấp nhờ serverless.
-- **Chi phí LLM Chatbot (tuỳ chọn):** Với GPT-4o function calling, ~$0,004/query (simple command) đến ~$0,01/query (complex). Ở mức 10 queries/ngày: +~$1–3/tháng. Có thể giảm 4x nếu dùng model nhẹ hơn (ví dụ: Llama 3 qua Bedrock).
+- RDS + ECS Fargate chiếm ~94% tổng chi phí ở quy mô nhỏ (100 devices) — đây là **chi phí cố định** (*fixed cost*). Lambda/SQS/AppSync gần như không đáng kể cho đến 10.000+ devices.
+- Chi phí biên (*marginal cost*) mỗi device thêm vào < $0,01/tháng — thể hiện lợi thế của kiến trúc serverless.
+- **Chi phí LLM Chatbot (tuỳ chọn):** Ước tính ~$0,004/query (simple) đến ~$0,01/query (complex). Ở mức 10 queries/ngày: +~$1–3/tháng.
 
-**So sánh trực tiếp:** Fluxion ~$0,46/device/tháng (100 devices) cạnh tranh với Mosyle ($1/device), Kandji ($1,60+/device), và rẻ hơn đáng kể so với Jamf Pro ($13,65/user) và Intune ($8/user) — đồng thời là open-source không có licensing fee.
+**Lưu ý quan trọng:** Đây là ước tính chi phí hạ tầng thuần tuý, **không bao gồm** chi phí phát triển, bảo trì, và vận hành — các yếu tố mà giải pháp thương mại đã tính vào pricing. So sánh này nhằm mục đích minh hoạ lợi thế chi phí của mô hình serverless open-source trong bối cảnh nghiên cứu đồ án tốt nghiệp, không phải đánh giá TCO (Total Cost of Ownership) đầy đủ.
 
 ---
 
