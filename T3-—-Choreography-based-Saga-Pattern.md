@@ -82,27 +82,48 @@ Fluxion đã dùng SNS/SQS theo EDA pattern (T2). Choreography là **mô hình g
 
 ### 2.9.1 Ánh Xạ Các Bước Sang Saga Participants
 
-| Bước | Service | Giao dịch cục bộ | Sự kiện xuất bản |
-|------|---------|-----------------|-----------------|
-| 1 | `action-resolver` Lambda | Validate + enqueue vào SQS | `ActionTriggered` |
-| 2 | `action-trigger` Lambda | INSERT command record vào RDS | `CommandCreated` (→ device-event-sns) |
-| 3 | `ios-process-action` Lambda | Gửi APNS push | `APNSSent` |
-| 4 | iOS Device | Thực thi lệnh | HTTP callback → `checkin-ecs` |
-| 5 | `checkin-ecs` | UPDATE command state via FSM | `CommandCompleted` / `CommandFailed` |
+| Bước | Service | Giao dịch cục bộ | State sau bước | Sự kiện xuất bản |
+|------|---------|-----------------|----------------|-----------------|
+| 1 | `action-resolver` Lambda | Validate + enqueue vào action-trigger-sqs | — | `ActionTriggered` |
+| 2 | `action-trigger` Lambda | INSERT `action_executions` (ACTION_PENDING) + UPDATE device assigned_action_id | `ACTION_PENDING` | `CommandCreated` (→ device-event-sns) |
+| 3 | `ios-process-action` Lambda | Gửi APNS push thành công + UPDATE ACTION_SENT | `ACTION_SENT` | `APNSSent` |
+| 4 | iOS Device | Thực thi lệnh (apply action) | — | HTTP callback → `checkin-ecs` |
+| 5 | `checkin-ecs` | UPDATE ACTION_COMPLETED + UPDATE device status | `ACTION_COMPLETED` | — |
 
 *Bảng 2.6: Ánh xạ command pipeline sang Choreography Saga participants*
 
-### 2.9.2 Idempotency
+### 2.9.2 Schema: action_executions
+
+```sql
+CREATE TABLE action_executions (
+    id                  UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    device_id           UUID NOT NULL,
+    assigned_action_id  UUID NOT NULL,
+    state               VARCHAR(20) NOT NULL DEFAULT 'ACTION_PENDING',
+    created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at          TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    ext_fields          JSONB
+    -- ext_fields: { "failed_reason": "...", "retry_count": 2, "apns_message_id": "..." }
+);
+
+CREATE INDEX idx_ae_device_id ON action_executions(device_id);
+CREATE INDEX idx_ae_assigned_action_id ON action_executions(assigned_action_id);
+CREATE INDEX idx_ae_active_state ON action_executions(state)
+    WHERE state NOT IN ('ACTION_COMPLETED', 'ACTION_FAILED');
+```
+
+### 2.9.3 Idempotency
 
 Vì SQS cung cấp *at-least-once delivery*, các giao dịch phải idempotent [3]:
 
 ```sql
--- Safe (idempotent):
-UPDATE commands
-SET state = 'FAILED',
-    failed_at = COALESCE(failed_at, NOW())
-WHERE id = 'cmd-456' AND state IN ('PENDING', 'SENT');
--- Lần thứ hai: WHERE condition không match → không thay đổi
+-- Safe (idempotent): chuyển ACTION_SENT → ACTION_FAILED
+UPDATE action_executions
+SET state      = 'ACTION_FAILED',
+    updated_at = NOW(),
+    ext_fields = jsonb_set(COALESCE(ext_fields, '{}'), '{failed_reason}', '"device_timeout"')
+WHERE id = 'exec-456' AND state = 'ACTION_SENT';
+-- Lần thứ hai: state đã là 'ACTION_FAILED' → WHERE không match → no-op
 ```
 
 ---
@@ -114,42 +135,44 @@ WHERE id = 'cmd-456' AND state IN ('PENDING', 'SENT');
 Giao dịch bù trừ là giao dịch đảo ngược hiệu quả của giao dịch đã commit. Richardson [3] yêu cầu: **idempotent** và **retryable**.
 
 Ví dụ:
-- Giao dịch ban đầu: `INSERT INTO commands (state='PENDING')`
-- Compensating: `UPDATE commands SET state='FAILED' WHERE id=... AND state IN ('PENDING','SENT')`
+- Giao dịch ban đầu: `INSERT INTO action_executions (state='ACTION_PENDING')`
+- Compensating: `UPDATE action_executions SET state='ACTION_FAILED' WHERE id=... AND state IN ('ACTION_PENDING','ACTION_SENT')`
 
 ### 2.10.2 Kịch Bản Thất Bại
 
-**Kịch bản 1 — Device không phản hồi (timeout 30s):**
+**Kịch bản 1 — Device không phản hồi (timeout):**
 ```
-T=0s:  action-trigger tạo command (PENDING)
-T=1s:  ios-process-action gửi APNS (→ SENT)
-T=31s: Timeout — không có callback
-→ Compensating: UPDATE commands SET state='FAILED', reason='device_timeout'
-→ Emit: CommandFailed event
+T=0s:  action-trigger: INSERT action_executions (ACTION_PENDING)
+T=1s:  ios-process-action: gửi APNS → UPDATE ACTION_SENT
+T=31s: Timeout — checkin-ecs không nhận callback
+→ Compensating: UPDATE action_executions SET state='ACTION_FAILED',
+                ext_fields='{"failed_reason":"device_timeout"}'
+                WHERE id=... AND state='ACTION_SENT'
 → User notification: "Lock command failed — device offline"
 ```
 
 **Kịch bản 2 — APNS delivery failure:**
 ```
-T=0s:  action-trigger tạo command
+T=0s:  action-trigger: INSERT action_executions (ACTION_PENDING)
 T=1s:  ios-process-action: APNS returns 400 (BadDeviceToken)
-→ Compensating: UPDATE commands SET state='FAILED', reason='apns_error'
-→ UPDATE devices SET invalid_token=TRUE
-→ Emit: CommandFailed + DeviceInvalidToken events
+→ Compensating: UPDATE action_executions SET state='ACTION_FAILED',
+                ext_fields='{"failed_reason":"apns_bad_token"}'
+                WHERE id=... AND state='ACTION_PENDING'
+→ UPDATE devices SET ext_fields=jsonb_set(ext_fields, '{invalid_token}', 'true')
 ```
 
 ### 2.10.3 DLQ Retry Strategy
 
 ```
 action-trigger-sqs
-    → Lambda processes
-    ├─ Success → emit CommandCreated
+    → action-trigger Lambda
+    ├─ Success → INSERT action_executions (ACTION_PENDING) + publish SNS
     └─ Exception → after maxReceiveCount → DLQ
 
 action-trigger-dlq
     → DLQ handler Lambda
     ├─ Recoverable? → retry với exponential backoff → push back to primary queue
-    └─ Non-recoverable? → compensating action + alert ops team
+    └─ Non-recoverable? → UPDATE action_executions SET state=ACTION_FAILED + alert ops team
 ```
 
 ---
@@ -158,42 +181,32 @@ action-trigger-dlq
 
 ### 2.11.1 Định Nghĩa Trạng Thái
 
-| Trạng thái | Mô tả | Chuyển tiếp sang |
-|-----------|-------|-----------------|
-| **PENDING** | Command tạo, chờ gửi APNS | SENT, FAILED |
-| **SENT** | APNS push gửi thành công | ACKNOWLEDGED, FAILED |
-| **ACKNOWLEDGED** | Device nhận và bắt đầu thực thi | COMPLETED, FAILED |
-| **COMPLETED** | Thực thi thành công, callback confirm | *(terminal)* |
-| **FAILED** | Thất bại — timeout, APNS error, device error | RETRYING |
-| **RETRYING** | Đang thử lại | SENT, FAILED |
+| Trạng thái | Owner | Mô tả | Chuyển tiếp sang |
+|-----------|-------|-------|-----------------|
+| **ACTION_PENDING** | `action-trigger` Lambda | Action khởi tạo trong RDS, message enqueued tới ios-process-action | ACTION_SENT, ACTION_FAILED |
+| **ACTION_SENT** | `ios-process-action` Lambda | APNS push gửi thành công, chờ device apply | ACTION_COMPLETED, ACTION_FAILED |
+| **ACTION_COMPLETED** | `checkin-ecs` | Device đã apply action, callback received | *(terminal)* |
+| **ACTION_FAILED** | Bất kỳ service | Lỗi ở bất kỳ bước — APNS error, timeout, device error | *(terminal)* |
 
-*Bảng 2.7: Command FSM states trong Fluxion*
+*Bảng 2.7: action_executions FSM states trong Fluxion*
 
 ### 2.11.2 FSM State Diagram
 
 ```mermaid
 stateDiagram-v2
-    [*] --> PENDING: command created
+    [*] --> ACTION_PENDING: action-trigger\nINSERT action_executions
 
-    PENDING --> SENT: ios-process-action\ngửi APNS thành công
-    PENDING --> FAILED: action-trigger\ngặp lỗi
+    ACTION_PENDING --> ACTION_SENT: ios-process-action\ngửi APNS thành công
+    ACTION_PENDING --> ACTION_FAILED: ios-process-action\nAPNS error (BadToken, v.v.)
 
-    SENT --> ACKNOWLEDGED: device nhận APNS\ngửi callback
-    SENT --> FAILED: APNS failure\nhoặc timeout (30s)
+    ACTION_SENT --> ACTION_COMPLETED: checkin-ecs\nnhận device callback
+    ACTION_SENT --> ACTION_FAILED: timeout — device\nkhông gửi callback
 
-    ACKNOWLEDGED --> COMPLETED: device callback\nstatus=done
-    ACKNOWLEDGED --> FAILED: lỗi thực thi\ntrên device
-
-    FAILED --> RETRYING: DLQ retry handler\nkích hoạt
-
-    RETRYING --> SENT: gửi lại APNS
-    RETRYING --> FAILED: vượt quá max retries\n(mặc định: 3)
-
-    COMPLETED --> [*]
-    FAILED --> [*]
+    ACTION_COMPLETED --> [*]
+    ACTION_FAILED --> [*]
 ```
 
-*Hình 2.2: Finite State Machine cho command lifecycle trong Fluxion*
+*Hình 2.2: Finite State Machine cho action_executions lifecycle trong Fluxion*
 
 ---
 
@@ -222,36 +235,38 @@ sequenceDiagram
     Note over ATSQS,ECS: Choreography Saga Begins
 
     ATSQS->>AT: trigger Lambda
-    AT->>RDS: INSERT commands(id, state=PENDING, action=lock)
-    AT->>SNS: publish CommandCreated{commandId, deviceId}
+    AT->>RDS: INSERT action_executions(state=ACTION_PENDING)
+    AT->>RDS: UPDATE devices SET assigned_action_id=...
+    AT->>SNS: publish CommandCreated{execId, deviceId}
 
-    SNS->>IPA: trigger Lambda
-    IPA->>APNS: POST /3/device/{token} payload={commandId, action}
+    SNS->>IPA: trigger Lambda (via ios-process-action-sqs)
+    IPA->>APNS: POST /3/device/{token} payload={execId, action}
     APNS-->>IPA: 200 OK
-    IPA->>RDS: UPDATE commands SET state=SENT
+    IPA->>RDS: UPDATE action_executions SET state=ACTION_SENT
 
-    Note over Device: Device nhận push notification
-    Device->>Device: thực thi lệnh lock
-    Device->>ECS: POST /checkin {commandId, status=acknowledged}
-    ECS->>RDS: UPDATE commands SET state=ACKNOWLEDGED
+    Note over Device: Device nhận APNS push, apply action
+    Device->>ECS: POST /checkin {execId, status=completed}
+    activate ECS
 
-    alt Thực thi thành công
-        Device->>ECS: POST /checkin {commandId, status=completed}
-        ECS->>RDS: UPDATE commands SET state=COMPLETED
+    alt Action applied thành công
+        ECS->>RDS: UPDATE action_executions SET state=ACTION_COMPLETED
+        ECS->>RDS: UPDATE devices SET assigned_action_id=NULL
         Note over RDS: ✓ Saga hoàn thành
-    else Thực thi thất bại
-        Device->>ECS: POST /checkin {commandId, status=failed, error=...}
-        ECS->>RDS: UPDATE commands SET state=FAILED
-        Note over RDS: ✗ Compensating action
-    else APNS timeout (30s)
-        ATSQS->>AT: requeue (retry)
-        AT->>RDS: kiểm tra retry count
-        alt retry < 3
-            AT->>IPA: retry APNS
-        else retry >= 3
-            AT->>RDS: UPDATE commands SET state=FAILED, reason=timeout
-            Note over RDS: ✗ Max retries exceeded
-        end
+    else Device báo lỗi
+        ECS->>RDS: UPDATE action_executions SET state=ACTION_FAILED,\next_fields.failed_reason=device_error
+        Note over RDS: ✗ Compensating — ACTION_FAILED
+    end
+    deactivate ECS
+
+    opt APNS failure (BadToken, v.v.)
+        IPA->>RDS: UPDATE action_executions SET state=ACTION_FAILED,\next_fields.failed_reason=apns_error
+        Note over RDS: ✗ Compensating — ACTION_FAILED
+    end
+
+    opt Timeout — không nhận callback
+        Note over ECS: DLQ / timeout handler
+        ECS->>RDS: UPDATE action_executions SET state=ACTION_FAILED,\next_fields.failed_reason=device_timeout WHERE state=ACTION_SENT
+        Note over RDS: ✗ Compensating — ACTION_FAILED
     end
 
     Note over ATSQS,ECS: Choreography Saga Ends
@@ -308,13 +323,13 @@ Garcia-Molina & Salem đã nhận thấy vấn đề này từ 1987 — Saga sin
 | Khái niệm lý thuyết | Nguồn | Biểu hiện trong Fluxion |
 |---------------------|-------|------------------------|
 | Long Lived Transaction | Garcia-Molina & Salem [1] | MDM command pipeline (multi-step, async) |
-| Compensating Transaction | Garcia-Molina & Salem [1] | UPDATE commands SET state=FAILED |
+| Compensating Transaction | Garcia-Molina & Salem [1] | UPDATE action_executions SET state=ACTION_FAILED |
 | Choreography Saga | Richardson [3] | SQS/SNS event chain, không có orchestrator |
-| Eventual Consistency | Richardson [3] | Device status cập nhật sau callback |
+| Eventual Consistency | Richardson [3] | Device status cập nhật sau callback qua checkin-ecs |
 | DLQ Retry Pattern | Hohpe & Woolf [2] | action-trigger-dlq + retry Lambda |
-| Idempotency | Richardson [3] | WHERE state IN ('PENDING','SENT') guard |
-| Circuit Breaker | Nygard [15] | Max retry count + FAILED terminal state |
-| FSM | — | Command states: PENDING→SENT→ACK→DONE/FAIL |
+| Idempotency | Richardson [3] | WHERE state='ACTION_SENT' guard — no-op nếu đã FAILED |
+| Circuit Breaker | Nygard [15] | Max retry count + ACTION_FAILED terminal state |
+| FSM | — | action_executions states: ACTION_PENDING→ACTION_SENT→ACTION_COMPLETED/ACTION_FAILED |
 
 *Bảng 2.9: Ánh xạ lý thuyết — thực tiễn Saga trong Fluxion*
 
