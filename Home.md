@@ -6,3 +6,4 @@ Tài liệu nghiên cứu và phân tích cho dự án Fluxion — Hệ thống 
 
 ### Chương 2: Cơ Sở Lý Thuyết
 - [[T2 — Kiến trúc hướng sự kiện (EDA)]]
+- [[T2 — Microservices và Serverless Computing]]
