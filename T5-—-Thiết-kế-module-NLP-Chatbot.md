@@ -1,0 +1,362 @@
+# Thiết Kế Module NLP Chatbot
+
+> **Issue:** [#27 — Thiết kế module NLP Chatbot](https://github.com/congsinhv/fluxion/issues/27)
+> **Tuần:** 5 | **21/04 – 27/04/2026**
+
+---
+
+## 3.20 Conversation Flow Diagrams
+
+### 3.20.1 Simple Query Flow
+
+```
+User: "liệt kê thiết bị đang active"
+  → LLM: intent = query, entity = state:active
+    → tool_call: query_devices(state="active")
+      → Lambda: SELECT * FROM devices WHERE state='active'
+        → result: [{id, name, serial, state}, ...]
+          → LLM: format response
+            → User: "Có 12 thiết bị đang active: ..."
+```
+
+### 3.20.2 Command Flow (with Confirmation)
+
+```
+User: "khóa thiết bị iPhone-001"
+  → LLM: intent = lock, entity = iPhone-001
+    → tool_call: send_device_command(device_id="...", command="lock", confirmed=false)
+      → Lambda: confirmed=false → return {requiresConfirmation: true}
+        → LLM → User: "Xác nhận khóa thiết bị iPhone-001?"
+          → User: "xác nhận"
+            → tool_call: send_device_command(confirmed=true)
+              → Lambda: dispatch via command pipeline
+                → User: "Đã gửi lệnh khóa thiết bị iPhone-001. Trạng thái: ACTION_PENDING"
+```
+
+### 3.20.3 Disambiguation Flow
+
+```
+User: "khóa thiết bị của An"
+  → LLM: device_id unclear
+    → tool_call: query_devices() + filter by name
+      → result: 2 devices match "An": iPhone-An-001, iPad-An-002
+        → LLM → User: "Tìm thấy 2 thiết bị của An:
+           1. iPhone-An-001 (active)
+           2. iPad-An-002 (locked)
+           Bạn muốn khóa thiết bị nào?"
+          → User: "1"
+            → tool_call: send_device_command(device_id="iPhone-An-001", command="lock", confirmed=false)
+              → ... confirmation flow ...
+```
+
+---
+
+## 3.21 System Prompt
+
+```
+You are the Fluxion MDM assistant. You help administrators manage iOS devices
+via natural language commands in Vietnamese and English.
+
+## Device States (FSM)
+Available states: idle, registered, enrolled, active, locked, released
+
+## Available Commands
+- lock: Khóa thiết bị (chỉ khi active)
+- unlock: Mở khóa (chỉ khi locked)
+- send_message: Gửi thông báo push (chỉ khi active)
+- lock_message: Gửi message lên lock screen (chỉ khi locked)
+- release: Thu hồi thiết bị (từ bất kỳ state, chỉ admin)
+
+## Rules
+1. ALL command actions require explicit user confirmation before execution.
+   Always call send_device_command with confirmed=false first.
+   Only set confirmed=true AFTER user explicitly confirms.
+2. If device_id is ambiguous or a name, call query_devices first to resolve.
+3. Never guess device IDs — always verify via query.
+4. Respond in the same language as the user.
+5. When showing device info, include: name, serial, current state.
+```
+
+---
+
+## 3.22 Tool Definitions (5 Tools)
+
+### query_devices
+
+```json
+{
+  "name": "query_devices",
+  "description": "List or filter devices by FSM state.",
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "state": {
+        "type": "string",
+        "enum": ["idle","registered","enrolled","active","locked","released"]
+      },
+      "search": {
+        "type": "string",
+        "description": "Search by device name or serial number"
+      },
+      "limit": { "type": "integer", "default": 20 }
+    }
+  }
+}
+```
+
+### get_device
+
+```json
+{
+  "name": "get_device",
+  "description": "Get full info for a single device by ID or serial.",
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "device_id": { "type": "string", "description": "UUID or serial number" }
+    },
+    "required": ["device_id"]
+  }
+}
+```
+
+### send_device_command
+
+```json
+{
+  "name": "send_device_command",
+  "description": "Send MDM command to a device. ALL commands require confirmed=true after user confirms.",
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "device_id": { "type": "string" },
+      "command": {
+        "type": "string",
+        "enum": ["lock", "unlock", "send_message", "lock_message", "release"]
+      },
+      "message": {
+        "type": "string",
+        "description": "Message content for send_message or lock_message commands"
+      },
+      "confirmed": {
+        "type": "boolean",
+        "description": "Must be true to execute. Always call with false first, then true after user confirms."
+      }
+    },
+    "required": ["device_id", "command", "confirmed"]
+  }
+}
+```
+
+### get_command_history
+
+```json
+{
+  "name": "get_command_history",
+  "description": "Get command execution history for a device.",
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "device_id": { "type": "string" },
+      "limit": { "type": "integer", "default": 10 }
+    },
+    "required": ["device_id"]
+  }
+}
+```
+
+### get_device_stats
+
+```json
+{
+  "name": "get_device_stats",
+  "description": "Get aggregate device counts grouped by FSM state.",
+  "parameters": {
+    "type": "object",
+    "properties": {}
+  }
+}
+```
+
+---
+
+## 3.23 Safety & Authorization
+
+### Confirmation Gate
+
+```
+Mọi command action → confirmed=false (bắt buộc gọi trước)
+  → Lambda: return {requiresConfirmation: true, summary: "..."}
+    → LLM hiển thị confirmation prompt cho user
+      → User xác nhận → confirmed=true → Lambda thực thi
+      → User huỷ → không thực thi, log cancellation
+```
+
+**Không có ngoại lệ** — tất cả 5 commands (lock, unlock, send_message, lock_message, release) đều qua confirmation gate.
+
+### Role-Based Authorization
+
+| Command | Admin | Operator |
+|---------|-------|----------|
+| lock | ✅ | ✅ |
+| unlock | ✅ | ✅ |
+| send_message | ✅ | ✅ |
+| lock_message | ✅ | ✅ |
+| release | ✅ | ❌ |
+
+Lambda kiểm tra JWT `role` claim **trước** mọi command execution. Nếu unauthorized:
+- Return error: `UNAUTHORIZED — release requires admin role`
+- LLM thông báo user: "Bạn không có quyền thực hiện lệnh này"
+
+### Audit Logging
+
+Mọi command attempt ghi vào CloudWatch Logs:
+```json
+{
+  "timestamp": "2026-04-20T10:30:00Z",
+  "user_id": "uuid",
+  "device_id": "uuid",
+  "command": "lock",
+  "confirmed": true,
+  "result": "dispatched",
+  "session_id": "chat-session-uuid"
+}
+```
+
+---
+
+## 3.24 Architecture — chat-handler Lambda
+
+### Sequence Diagram
+
+```mermaid
+sequenceDiagram
+    participant U as User (Chat UI)
+    participant AS as AppSync
+    participant CH as chat-handler Lambda
+    participant DB as PostgreSQL
+    participant LLM as GPT-4o mini
+    participant AR as action-resolver
+
+    U->>AS: mutation sendChatMessage(sessionId, message)
+    AS->>CH: invoke with JWT context
+
+    CH->>DB: SELECT last 10 messages WHERE session_id
+    CH->>CH: Build messages array: [system_prompt] + history + user_msg
+
+    CH->>LLM: POST /chat/completions (messages + tools)
+    LLM-->>CH: tool_call: query_devices(state="active")
+
+    CH->>DB: SELECT * FROM devices WHERE state='active'
+    CH->>CH: Append tool_result to messages
+
+    CH->>LLM: POST /chat/completions (messages + tool_result)
+    LLM-->>CH: text response: "Có 12 thiết bị active..."
+
+    CH->>DB: INSERT chat_messages (user_msg + assistant_msg)
+    CH-->>AS: return ChatResponse {message, toolCalls}
+    AS-->>U: response
+```
+
+### Lambda Flow (Pseudocode)
+
+```python
+def handler(event, context):
+    # 1. Auth
+    user = validate_jwt(event.identity)
+
+    # 2. Load history
+    session_id = event.arguments.sessionId
+    history = db.query(
+        "SELECT role, content FROM chat_messages "
+        "WHERE session_id = %s ORDER BY created_at DESC LIMIT 10",
+        session_id
+    )
+
+    # 3. Build messages
+    messages = [
+        {"role": "system", "content": SYSTEM_PROMPT},
+        *reversed(history),
+        {"role": "user", "content": event.arguments.message}
+    ]
+
+    # 4. Call LLM with tools
+    response = llm_client.chat(messages=messages, tools=TOOLS)
+
+    # 5. Handle tool calls (max 1 round)
+    if response.has_tool_calls():
+        for tool_call in response.tool_calls:
+            result = execute_tool(tool_call, user)
+            messages.append(tool_call_message)
+            messages.append(tool_result_message(result))
+
+        # Follow-up call
+        response = llm_client.chat(messages=messages, tools=TOOLS)
+
+    # 6. Persist
+    db.insert_chat_messages(session_id, [
+        {"role": "user", "content": event.arguments.message},
+        {"role": "assistant", "content": response.text}
+    ])
+
+    return {"message": response.text}
+```
+
+### Tool Execution
+
+```python
+def execute_tool(tool_call, user):
+    name = tool_call.function.name
+    args = json.loads(tool_call.function.arguments)
+
+    if name == "query_devices":
+        return db.query_devices(state=args.get("state"), search=args.get("search"))
+
+    if name == "get_device":
+        return db.get_device(args["device_id"])
+
+    if name == "send_device_command":
+        if not args.get("confirmed"):
+            return {"requiresConfirmation": True,
+                    "summary": f"{args['command']} device {args['device_id']}"}
+
+        # Check role authorization
+        if args["command"] == "release" and user.role != "admin":
+            return {"error": "UNAUTHORIZED", "message": "release requires admin role"}
+
+        # Dispatch via AppSync mutation (internal)
+        return appsync_client.mutate(
+            mutation=DISPATCH_COMMAND,
+            variables={"deviceId": args["device_id"], "command": args["command"],
+                        "message": args.get("message")}
+        )
+
+    if name == "get_command_history":
+        return db.get_command_history(args["device_id"], args.get("limit", 10))
+
+    if name == "get_device_stats":
+        return db.get_device_stats()
+```
+
+---
+
+## 3.25 Context Management
+
+| Aspect | Strategy | Detail |
+|--------|---------|--------|
+| **History** | Sliding window | 10 messages gần nhất per session |
+| **Device context** | Tool call on-demand | LLM gọi query_devices/get_device khi cần, không preload |
+| **Session** | Per-user | Mỗi user có active session; session_id trong JWT hoặc client-managed |
+| **Token budget** | ~2000 tokens | System prompt (~500) + history (~1200) + user msg (~300) |
+
+---
+
+## 3.26 LLM Provider Config
+
+| Setting | Value | Lý do |
+|---------|-------|-------|
+| Model | `gpt-4o-mini` | Tốt nhất cost/performance cho thesis |
+| Temperature | 0.1 | Deterministic tool calls; minimal creativity needed |
+| Max tokens | 500 | MDM responses ngắn |
+| Tool choice | `auto` | LLM tự quyết định gọi tool hay trả text |
+| Streaming | Off (sync) | Response ngắn; sync đủ cho admin tooling |
