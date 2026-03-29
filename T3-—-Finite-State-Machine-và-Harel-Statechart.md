@@ -209,6 +209,7 @@ Guard conditions đảm bảo transitions chỉ xảy ra khi điều kiện tho�
 | `lock` | `device.state == 'active'` | Chỉ lock thiết bị đang active |
 | `unlock` | `admin.has_permission('unlock_device')` | Chỉ admin có quyền mới unlock được |
 | `release` | `device.pending_actions == 0` | Không có lệnh đang chờ trước khi release |
+| `notify` | `device.state == 'active'` | **Internal transition** — chỉ cho phép khi device đang `active`; không thay đổi state, không được phép khi `locked` |
 
 ---
 
@@ -308,7 +309,10 @@ Admin gửi lệnh "lock"
 
 ---
 
-*Câu hỏi còn mở:*
-1. **Notify transition:** `notify` là internal transition (không đổi state) — cần document rõ hơn trong implementation.
-2. **Concurrent states:** Khi device `locked` mà admin push notification (`notify`) — có cho phép không? Cần clarify guard conditions.
-3. **History states:** Nếu device bị `released` rồi re-enroll, có nên track lịch sử state trước đó không?
+*Các câu hỏi đã được giải đáp:*
+
+1. **Notify transition** ✅ — `notify` là **internal transition**: gửi push notification đến device mà không thay đổi state. Chỉ cho phép khi `device.state == 'active'`. Đã thêm vào guard conditions (mục 2.19.4).
+
+2. **Concurrent states** ✅ — Khi device `locked`, admin **không được phép** push `notify`. Guard condition `device.state == 'active'` loại bỏ hoàn toàn trường hợp này — thiết bị bị lock là thiết bị mất/trộm/vi phạm, không cần gửi notification.
+
+3. **History states** ✅ — `released` là **terminal state** không thể quay lại. Nếu muốn re-enroll, phải **xóa device khỏi hệ thống Fluxion** rồi tạo lại device mới (new `device_id`). Không cần track history state — `released` đồng nghĩa với "thiết bị không còn trong quản lý MDM".
