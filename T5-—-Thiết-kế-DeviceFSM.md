@@ -110,59 +110,108 @@ stateDiagram-v2
 
 ---
 
-## 3.18 FSM Implementation — DB-Driven
+## 3.18 FSM Implementation — DB-Driven (Data từ Database)
 
-Theo wiki nghiên cứu ([T3 — FSM](https://github.com/congsinhv/fluxion/wiki/T3-—-Finite-State-Machine-và-Harel-Statechart)), Fluxion dùng **DB-driven FSM** thay vì library:
+Theo wiki nghiên cứu ([T3 — FSM](https://github.com/congsinhv/fluxion/wiki/T3-—-Finite-State-Machine-và-Harel-Statechart)), Fluxion dùng **DB-driven FSM** — transitions được lưu trong database tables, **không hardcode** trong application code.
 
-```python
-# Transition table as data structure
-DEVICE_TRANSITIONS = {
-    ("idle", "register_complete"): "registered",
-    ("idle", "enroll_complete"): "active",
-    ("idle", "release"): "released",
-    ("registered", "enroll_start"): "enrolled",
-    ("registered", "enroll_complete"): "active",
-    ("registered", "release"): "released",
-    ("enrolled", "enroll_complete"): "active",
-    ("enrolled", "release"): "released",
-    ("active", "lock"): "locked",
-    ("active", "release"): "released",
-    ("locked", "unlock"): "active",
-    ("locked", "release"): "released",
-}
+### DB Schema cho FSM
 
-# Internal transitions (no state change)
-INTERNAL_TRANSITIONS = {
-    ("active", "send_message"),
-    ("locked", "lock_message"),
-}
+```sql
+-- Các trạng thái hợp lệ
+CREATE TABLE device_states (
+    id SERIAL PRIMARY KEY,
+    name VARCHAR(50) UNIQUE NOT NULL,       -- idle, registered, enrolled, active, locked, released
+    is_terminal BOOLEAN DEFAULT FALSE,       -- released = terminal
+    description TEXT
+);
 
-# Release wildcard
-WILDCARD_TRANSITIONS = {
-    "release": "released",  # from any state
-}
+-- Các transition hợp lệ (đọc từ DB, không hardcode)
+CREATE TABLE device_transitions (
+    id SERIAL PRIMARY KEY,
+    trigger VARCHAR(50) NOT NULL,            -- lock, unlock, send_message, lock_message, release, ...
+    source_state_id INT REFERENCES device_states(id),  -- NULL = wildcard (any state)
+    dest_state_id INT REFERENCES device_states(id),
+    is_internal BOOLEAN DEFAULT FALSE,       -- TRUE = không đổi state (send_message, lock_message)
+    required_role VARCHAR(20),               -- admin, operator, NULL = any
+    UNIQUE(trigger, source_state_id)
+);
 
-def transition(device, trigger):
-    current = device.state
-    key = (current, trigger)
+-- Seed data
+INSERT INTO device_states (name, is_terminal, description) VALUES
+    ('idle', FALSE, 'Device created, not yet registered'),
+    ('registered', FALSE, 'MDM registered, enrollment pending'),
+    ('enrolled', FALSE, 'Enrollment in progress'),
+    ('active', FALSE, 'Fully enrolled, normal operation'),
+    ('locked', FALSE, 'Admin-locked'),
+    ('released', TRUE, 'Removed from management');
 
-    if key in INTERNAL_TRANSITIONS:
-        return current  # no state change
-
-    if key in DEVICE_TRANSITIONS:
-        return DEVICE_TRANSITIONS[key]
-
-    if trigger in WILDCARD_TRANSITIONS and current != "released":
-        return WILDCARD_TRANSITIONS[trigger]
-
-    raise InvalidTransitionError(current, trigger)
+-- Transitions load từ DB khi Lambda cold-start, cache in-memory
+INSERT INTO device_transitions (trigger, source_state_id, dest_state_id, is_internal, required_role) VALUES
+    ('register_complete', 1, 2, FALSE, NULL),     -- idle → registered
+    ('enroll_start',      2, 3, FALSE, NULL),     -- registered → enrolled
+    ('enroll_complete',   1, 4, FALSE, NULL),     -- idle → active
+    ('enroll_complete',   2, 4, FALSE, NULL),     -- registered → active
+    ('enroll_complete',   3, 4, FALSE, NULL),     -- enrolled → active
+    ('lock',              4, 5, FALSE, 'operator'), -- active → locked
+    ('unlock',            5, 4, FALSE, 'operator'), -- locked → active
+    ('send_message',      4, 4, TRUE,  'operator'), -- active → active (internal)
+    ('lock_message',      5, 5, TRUE,  'operator'), -- locked → locked (internal)
+    ('release',           NULL, 6, FALSE, 'admin'); -- * → released (wildcard: source=NULL)
 ```
 
-**Lý do DB-driven:**
-- Transition table dễ đọc, dễ test, dễ audit
-- Không phụ thuộc thư viện bên ngoài
-- Guard conditions kiểm tra trực tiếp từ DB state
-- Deterministic: mỗi (state, trigger) → duy nhất 1 kết quả
+### Transition Engine (đọc từ DB)
+
+```python
+class DeviceFSM:
+    def __init__(self, db):
+        # Load transitions 1 lần khi cold-start, cache in-memory
+        self.transitions = db.query("SELECT * FROM device_transitions")
+        self.states = {s.id: s for s in db.query("SELECT * FROM device_states")}
+
+    def transition(self, device, trigger, user_role):
+        current_state = device.state
+
+        # Tìm transition phù hợp từ cached data
+        match = self._find_transition(current_state, trigger)
+
+        if not match:
+            raise InvalidTransitionError(current_state, trigger)
+
+        # Check role authorization
+        if match.required_role and not self._has_role(user_role, match.required_role):
+            raise UnauthorizedError(trigger, match.required_role)
+
+        # Internal transition → không đổi state
+        if match.is_internal:
+            return current_state
+
+        return self.states[match.dest_state_id].name
+
+    def _find_transition(self, current_state, trigger):
+        # Exact match first
+        for t in self.transitions:
+            if t.trigger == trigger and t.source_state_name == current_state:
+                return t
+
+        # Wildcard match (source_state_id = NULL)
+        for t in self.transitions:
+            if t.trigger == trigger and t.source_state_id is None:
+                # Wildcard không áp dụng cho terminal state
+                if not self.states_by_name[current_state].is_terminal:
+                    return t
+
+        return None
+```
+
+### Lợi ích DB-driven (không hardcode)
+
+| Lợi ích | Mô tả |
+|---------|-------|
+| **Configurable** | Thêm/sửa transitions bằng INSERT/UPDATE, không cần deploy lại code |
+| **Auditable** | Transitions table là single source of truth, dễ query và verify |
+| **Testable** | Seed data trong migration; test FSM bằng cách query transition table |
+| **Admin-manageable** | Tương lai có thể expose qua admin UI để quản lý policy/transitions |
+| **Cache-friendly** | Load 1 lần khi Lambda cold-start (~10 rows), cache in-memory cho warm invocations |
 
 ---
 
