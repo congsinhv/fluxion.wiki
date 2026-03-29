@@ -27,7 +27,7 @@
 | FR1.3 | Remote Lock | Admin/Operator gửi lệnh khóa thiết bị từ xa |
 | FR1.4 | Remote Unlock | Admin/Operator gửi lệnh mở khóa thiết bị |
 | FR1.5 | Remote Send Message | Gửi thông báo push tới thiết bị (internal transition — không đổi state, chỉ khi device `active`) |
-| FR1.6 | Remote Lock Message | Khóa thiết bị kèm hiển thị message trên lock screen |
+| FR1.6 | Remote Lock Message | Gửi message hiển thị trên lock screen của thiết bị đang locked (internal transition — không đổi state, chỉ khi device `locked`) |
 | FR1.7 | Device Release | Admin thu hồi thiết bị khỏi quản lý (wildcard — từ bất kỳ state nào) |
 | FR1.8 | Device Query | Truy vấn thông tin thiết bị theo ID, trạng thái, hoặc điều kiện lọc |
 | FR1.9 | Device Inventory | Thu thập và hiển thị thông tin: serial, OS version, model, last check-in |
@@ -168,5 +168,5 @@
 | `lock` | lock | active | locked | Khóa thiết bị |
 | `unlock` | unlock | locked | active | Mở khóa thiết bị |
 | `send_message` | notify | active | active *(internal)* | Gửi push message, không đổi state |
-| `lock_message` | lock | active | locked | Khóa thiết bị + hiển thị message trên lock screen |
+| `lock_message` | lock_message | locked | locked *(internal)* | Gửi message hiển thị trên lock screen, không đổi state |
 | `release` | release | * *(any)* | released | Thu hồi thiết bị khỏi quản lý |

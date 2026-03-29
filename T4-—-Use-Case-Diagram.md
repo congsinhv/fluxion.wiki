@@ -83,7 +83,7 @@ graph LR
 | UC2 | Lock Device | Admin, Operator | Gửi lệnh khóa; FSM: active → locked |
 | UC3 | Unlock Device | Admin, Operator | Gửi lệnh mở khóa; FSM: locked → active |
 | UC4 | Send Message | Admin, Operator | Gửi push message tới device; internal transition (state không đổi, chỉ khi active) |
-| UC5 | Lock with Message | Admin, Operator | Khóa thiết bị + hiển thị message trên lock screen; FSM: active → locked |
+| UC5 | Lock Message | Admin, Operator | Gửi message hiển thị trên lock screen; internal transition (state không đổi, chỉ khi device `locked`) |
 | UC6 | Release Device | Admin | Thu hồi thiết bị; FSM: * → released (wildcard) |
 | UC7 | Query Devices | Admin, Operator | Truy vấn danh sách thiết bị theo state, search, filter |
 | UC8 | View Device Detail | Admin, Operator | Xem thông tin chi tiết: serial, OS, state, history |
