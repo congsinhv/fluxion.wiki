@@ -11,4 +11,5 @@ Tài liệu nghiên cứu và phân tích cho dự án Fluxion — Hệ thống 
 - [[T3 — Choreography-based Saga Pattern]]
 - [[T3 — CQRS Pattern]]
 - [[T3 — Finite State Machine và Harel Statechart]]
+- [[T2 — Anomaly Detection trong IoT và MDM]]
 - [[T3 — Khảo sát giải pháp MDM hiện có]]
