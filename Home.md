@@ -5,5 +5,6 @@ Tài liệu nghiên cứu và phân tích cho dự án Fluxion — Hệ thống 
 ## Mục Lục
 
 ### Chương 2: Cơ Sở Lý Thuyết
+- [[T2 — Chương 2 Cơ Sở Lý Thuyết (Kiến Trúc)]] ← Tổng hợp + MDM overview
 - [[T2 — Kiến trúc hướng sự kiện (EDA)]]
 - [[T2 — Microservices và Serverless Computing]]
