@@ -23,3 +23,7 @@ Tài liệu nghiên cứu và phân tích cho dự án Fluxion — Hệ thống 
 
 #### Khảo Sát (2.10)
 - [[T3 — Khảo sát giải pháp MDM hiện có]] — Jamf Pro, Intune, MicroMDM, gap analysis
+
+### Chương 3: Phân Tích & Thiết Kế
+
+- [[T4 — Phân tích yêu cầu hệ thống]] — FR (7 nhóm, 38 yêu cầu), NFR (6 nhóm, 23 chỉ số), FR→component mapping
