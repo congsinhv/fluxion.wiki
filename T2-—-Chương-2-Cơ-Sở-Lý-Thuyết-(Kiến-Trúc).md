@@ -182,46 +182,7 @@ Fluxion tuân thủ định nghĩa CNCF Cloud Native: microservices, managed con
 ---
 
 ## Sơ Đồ Tổng Quan Kiến Trúc Fluxion
-
-```mermaid
-flowchart TD
-    Client([Client / Admin Dashboard]) --> AppSync[AWS AppSync\nGraphQL API]
-    Client --> Cognito[AWS Cognito\nAuthentication]
-    Cognito -->|JWT| AppSync
-
-    AppSync --> UR[user-resolver\nLambda]
-    AppSync --> PR[platform-resolver\nLambda]
-    AppSync --> DR[device-resolver\nLambda]
-    AppSync --> UPR[upload-resolver\nLambda]
-    AppSync --> AR[action-resolver\nLambda]
-
-    UR & PR & DR --> RDS[(RDS PostgreSQL)]
-    UPR --> UPSQS[upload-processor-sqs]
-    UPSQS --> UP[upload-processor\nLambda]
-    UP --> RDS
-
-    AR -->|validate + enqueue| ATSQS[action-trigger-sqs]
-    ATSQS --> AT[action-trigger\nLambda]
-    AT --> RDS
-    AT --> SNS[device-event-sns\nAWS SNS]
-
-    SNS --> IPASQS[ios-process-action-sqs]
-    IPASQS --> IPA[ios-process-action\nLambda]
-    IPA --> APNS[ios-3rd-party\nAPNS]
-    APNS --> Device([iOS Device])
-
-    Device -->|MDM callback| CheckinECS[checkin-ecs\nECS Fargate]
-    CheckinECS --> RDS
-
-    style AR fill:#e74c3c,color:#fff
-    style AT fill:#e74c3c,color:#fff
-    style IPA fill:#e74c3c,color:#fff
-    style CheckinECS fill:#3498db,color:#fff
-    style AppSync fill:#9b59b6,color:#fff
-    style Cognito fill:#c0392b,color:#fff
-    style RDS fill:#2471a3,color:#fff
-    style SNS fill:#e67e22,color:#fff
-```
+<img width="658" height="311" alt="image" src="https://github.com/user-attachments/assets/88c023b1-52be-4e22-b34a-032ef3cf91c9" />
 
 *Hình 2.1: Kiến trúc tổng quan hệ thống Fluxion MDM trên AWS*
 
