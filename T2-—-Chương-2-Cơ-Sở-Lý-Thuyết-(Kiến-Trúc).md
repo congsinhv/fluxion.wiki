@@ -1,20 +1,35 @@
-# Chương 2: Cơ Sở Lý Thuyết — Kiến Trúc Hệ Thống MDM
+# Chương 2: Cơ Sở Lý Thuyết
 
-> **Issue:** [#12 — Viết tài liệu cơ sở lý thuyết (phần kiến trúc)](https://github.com/congsinhv/fluxion/issues/12)
-> **Tuần:** 2 | **31/03 – 06/04/2026**
+> **Issues:** [#12](https://github.com/congsinhv/fluxion/issues/12), [#10](https://github.com/congsinhv/fluxion/issues/10), [#11](https://github.com/congsinhv/fluxion/issues/11), [#13](https://github.com/congsinhv/fluxion/issues/13), [#14](https://github.com/congsinhv/fluxion/issues/14), [#15](https://github.com/congsinhv/fluxion/issues/15), [#16](https://github.com/congsinhv/fluxion/issues/16), [#18](https://github.com/congsinhv/fluxion/issues/18), [#19](https://github.com/congsinhv/fluxion/issues/19)
+> **Tuần:** 2–3 | **31/03 – 13/04/2026**
 
-Chương này trình bày nền tảng lý thuyết cho hệ thống Fluxion MDM, bao gồm bốn trụ cột kỹ thuật: tổng quan Mobile Device Management, kiến trúc hướng sự kiện, Microservices và Serverless Computing, và Cloud-Native Applications.
+Chương này trình bày nền tảng lý thuyết cho hệ thống Fluxion MDM, bao gồm: tổng quan MDM, kiến trúc phần mềm (EDA, Microservices, Serverless, Cloud-Native), design patterns (Saga, CQRS, FSM), trí tuệ nhân tạo (Anomaly Detection, NLP/LLM), và khảo sát giải pháp hiện có.
 
 ---
 
-## Mục Lục Chương 2
+## Mục Lục Chương 2 (Master)
 
-| Mục | Nội dung | Tài liệu chi tiết |
-|-----|---------|-------------------|
-| **2.1** | Tổng quan về MDM | Trang này |
-| **2.2** | Kiến trúc hướng sự kiện (EDA) | [[T2 — Kiến trúc hướng sự kiện (EDA)]] |
-| **2.3** | Microservices và Serverless Computing | [[T2 — Microservices và Serverless Computing]] |
-| **2.4** | Cloud-Native Applications | [[T2 — Microservices và Serverless Computing]] (mục 2.7) |
+| Mục | Nội dung | Wiki Page | Trạng thái |
+|-----|---------|-----------|-----------|
+| **2.1** | Tổng quan về MDM | Trang này (bên dưới) | ✅ |
+| **2.2** | Kiến trúc hướng sự kiện (EDA) | [[T2 — Kiến trúc hướng sự kiện (EDA)]] | ✅ |
+| **2.3** | Microservices và Serverless Computing | [[T2 — Microservices và Serverless Computing]] | ✅ |
+| **2.4** | Cloud-Native Applications | [[T2 — Microservices và Serverless Computing]] (mục cuối) | ✅ |
+| **2.5** | Choreography-based Saga Pattern | [[T3 — Choreography-based Saga Pattern]] | ✅ |
+| **2.6** | CQRS Pattern | [[T3 — CQRS Pattern]] | ✅ |
+| **2.7** | Finite State Machine và Harel Statechart | [[T3 — Finite State Machine và Harel Statechart]] | ✅ |
+| **2.8** | Phát hiện bất thường (Anomaly Detection) | [[T2 — Anomaly Detection trong IoT và MDM]] | ✅ |
+| **2.9** | NLP và Large Language Models | [[T3 — NLP và Large Language Models cho Trợ Lý Thông Minh]] | ✅ |
+| **2.10** | Khảo sát giải pháp MDM hiện có | [[T3 — Khảo sát giải pháp MDM hiện có]] | ✅ |
+
+> **Lưu ý:** Mỗi wiki page có internal numbering riêng (phục vụ viết chi tiết). Bảng trên là **numbering chính thức** cho luận văn. Khi consolidate sang Word/LaTeX, sử dụng numbering từ bảng này.
+
+### Tổng quan nội dung (~25–30 trang khi consolidate)
+
+- **Mục 2.1–2.4** (Kiến trúc): MDM, EDA, Microservices, Serverless, Cloud-Native — nền tảng kiến trúc hệ thống
+- **Mục 2.5–2.7** (Design Patterns): Saga (xử lý lệnh phân tán), CQRS (tách read/write), FSM (vòng đời thiết bị) — patterns áp dụng trực tiếp trong Fluxion
+- **Mục 2.8–2.9** (AI/ML): Anomaly Detection (Isolation Forest cho phát hiện bất thường thiết bị), NLP/LLM (trợ lý thông minh function calling) — hai module AI mới
+- **Mục 2.10** (Khảo sát): So sánh Jamf Pro, Intune, MicroMDM, Fleet, Mosyle, Kandji — gap analysis cho Fluxion
 
 ---
 

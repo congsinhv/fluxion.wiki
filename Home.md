@@ -1,16 +1,25 @@
 # Fluxion Wiki
 
-Tài liệu nghiên cứu và phân tích cho dự án Fluxion — Hệ thống Quản lý Dữ liệu Gốc (MDM).
+Tài liệu nghiên cứu và phân tích cho dự án Fluxion — Hệ thống Quản lý Thiết bị Di động (MDM).
 
 ## Mục Lục
 
 ### Chương 2: Cơ Sở Lý Thuyết
-- [[T2 — Chương 2 Cơ Sở Lý Thuyết (Kiến Trúc)]] ← Tổng hợp + MDM overview
-- [[T2 — Kiến trúc hướng sự kiện (EDA)]]
-- [[T2 — Microservices và Serverless Computing]]
-- [[T3 — Choreography-based Saga Pattern]]
-- [[T3 — CQRS Pattern]]
-- [[T3 — Finite State Machine và Harel Statechart]]
-- [[T2 — Anomaly Detection trong IoT và MDM]]
-- [[T3 — Khảo sát giải pháp MDM hiện có]]
-- [[T3 — NLP và Large Language Models cho Trợ Lý Thông Minh]]
+
+**[[T2 — Chương 2 Cơ Sở Lý Thuyết (Kiến Trúc)]]** ← Master table of contents + MDM overview (2.1)
+
+#### Kiến Trúc (2.2–2.4)
+- [[T2 — Kiến trúc hướng sự kiện (EDA)]] — EDA, Event Sourcing, Message Brokers
+- [[T2 — Microservices và Serverless Computing]] — Microservices, Serverless, Cloud-Native, AWS Lambda
+
+#### Design Patterns (2.5–2.7)
+- [[T3 — Choreography-based Saga Pattern]] — Saga, distributed transactions, command pipeline
+- [[T3 — CQRS Pattern]] — Command Query Responsibility Segregation
+- [[T3 — Finite State Machine và Harel Statechart]] — DeviceFSM, state diagram
+
+#### AI/ML (2.8–2.9)
+- [[T2 — Anomaly Detection trong IoT và MDM]] — Isolation Forest, feature engineering, pipeline
+- [[T3 — NLP và Large Language Models cho Trợ Lý Thông Minh]] — Transformer, function calling, chatbot design
+
+#### Khảo Sát (2.10)
+- [[T3 — Khảo sát giải pháp MDM hiện có]] — Jamf Pro, Intune, MicroMDM, gap analysis
