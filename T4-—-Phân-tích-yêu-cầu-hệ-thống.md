@@ -144,7 +144,7 @@
 | **FR1** Device Lifecycle | Device list, detail views | Queries, Mutations, Subscriptions | device-resolver, action-resolver | action-trigger-sqs | checkin-ecs | devices, action_executions | APNS |
 | **FR2** Command Pipeline | Command status UI | Mutations (sendCommand) | action-resolver → action-trigger | SNS fan-out → SQS | checkin-ecs (callback) | action_executions | APNS |
 | **FR3** Dashboard | React + Tailwind | Subscriptions (onStateChange) | All resolvers | — | — | All tables | — |
-| **FR4** NLP Chatbot | Chat UI component | — (REST API) | chat-handler Lambda | — | — | chat_sessions, chat_messages | LLM API (GPT-4o mini) |
+| **FR4** NLP Chatbot | Chat UI component | Mutation (sendChatMessage) | chat-handler Lambda | — | — | chat_sessions, chat_messages | LLM API (GPT-4o mini) |
 | **FR5** RBAC | Login, user management | Cognito authorizer | All (JWT validation) | — | — | users | AWS Cognito |
 
 ---

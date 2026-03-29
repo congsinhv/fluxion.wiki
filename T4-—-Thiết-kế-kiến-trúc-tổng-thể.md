@@ -20,7 +20,6 @@ graph TB
 
     subgraph "API Layer"
         APPSYNC[AWS AppSync<br/>GraphQL API]
-        APIGW[API Gateway<br/>REST /api/v1/chat]
         COGNITO[AWS Cognito<br/>Authentication]
     end
 
@@ -61,13 +60,11 @@ graph TB
     end
 
     FE -->|GraphQL| APPSYNC
-    CHAT -->|REST POST| APIGW
+    CHAT -->|GraphQL mutation| APPSYNC
     FE -->|Auth| COGNITO
     COGNITO -->|JWT| APPSYNC
-    COGNITO -->|JWT| APIGW
 
-    APPSYNC --> DR & UR & PR & AR
-    APIGW --> CH
+    APPSYNC --> DR & UR & PR & AR & CH
 
     AR -->|publish| SNS
     SNS -->|fan-out| SQS_AT
@@ -101,8 +98,7 @@ graph TB
 #### API Layer
 | Component | Dịch vụ AWS | Vai trò |
 |-----------|-----------|---------|
-| AppSync | AWS AppSync | GraphQL API: queries, mutations, **subscriptions** (real-time) |
-| API Gateway | AWS API Gateway | REST endpoint cho chatbot (`POST /api/v1/chat`) |
+| AppSync | AWS AppSync | **Unified GraphQL API**: queries, mutations, **subscriptions** (real-time) — bao gồm cả chatbot |
 | Cognito | AWS Cognito | Authentication (email/password), JWT token issuance, RBAC |
 
 #### Compute Layer — Lambda Resolvers
@@ -112,7 +108,7 @@ graph TB
 | `user-resolver` | AppSync | CRUD users, role management |
 | `platform-resolver` | AppSync | Platform-level queries (stats, aggregates) |
 | `action-resolver` | AppSync | Validate + dispatch commands → SNS |
-| `chat-handler` | API Gateway | Process chat message → LLM → tool calls → response |
+| `chat-handler` | AppSync (mutation `sendChatMessage`) | Process chat → LLM → tool calls → response |
 
 #### Event Layer
 | Component | Dịch vụ | Vai trò |
@@ -149,8 +145,7 @@ graph TB
     subgraph "AWS Region (us-east-1)"
         subgraph "Public Subnet"
             ALB[Application Load Balancer]
-            APPSYNC_SVC[AppSync Service]
-            APIGW_SVC[API Gateway]
+            APPSYNC_SVC[AppSync Service<br/>Unified GraphQL API]
             COGNITO_SVC[Cognito User Pool]
         end
 
@@ -180,7 +175,6 @@ graph TB
 
     INTERNET((Internet)) --> CF
     INTERNET --> APPSYNC_SVC
-    INTERNET --> APIGW_SVC
     IOS((iOS Devices)) --> ECS_SVC
     IOS --> APNS_EXT((APNS))
     LAMBDA_2 --> APNS_EXT
@@ -191,7 +185,7 @@ graph TB
 
 | Zone | Components | Access |
 |------|-----------|--------|
-| **Public** | CloudFront, AppSync, API Gateway, Cognito | Internet-facing |
+| **Public** | CloudFront, AppSync, Cognito | Internet-facing |
 | **Private Subnet A** | All Lambda functions | VPC internal; outbound NAT Gateway |
 | **Private Subnet B** | ECS Fargate, RDS | VPC internal only |
 | **Messaging** | SNS, SQS | AWS managed; VPC endpoint |
@@ -203,7 +197,7 @@ graph TB
 | `network` | VPC, subnets, NAT, security groups | Network foundation |
 | `database` | RDS PostgreSQL, subnet group | Data persistence |
 | `auth` | Cognito User Pool, App Client | Authentication |
-| `api` | AppSync API, resolvers, API Gateway | API layer |
+| `api` | AppSync API, all resolvers (incl. chat) | Unified API layer |
 | `compute` | Lambda functions, IAM roles | Business logic |
 | `messaging` | SNS topics, SQS queues, DLQ | Event pipeline |
 | `services` | ECS cluster, Fargate task, ALB | Long-running services |
@@ -233,8 +227,8 @@ Admin → Dashboard → AppSync mutation lockDevice(id)
 ### 3.9.2 Chat Flow
 
 ```
-Admin → Chat UI → POST /api/v1/chat
-  → API Gateway → chat-handler Lambda
+Admin → Chat UI → AppSync mutation sendChatMessage(input)
+  → chat-handler Lambda
     → validate JWT → load 10 recent messages from RDS
       → build [system_prompt + history + user_msg]
         → call GPT-4o mini API (with tools)
