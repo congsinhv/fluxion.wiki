@@ -210,10 +210,10 @@ MDM cloud **Apple-only** nhắm SMB/mid-market. ~200+ pre-built automations ("Bl
 | **Remote commands** | ✅ Full | ✅ Full | ✅ (API-only) | ✅ | ✅ (SQS Saga) |
 | **Policy enforcement** | ✅ Advanced | ✅ Advanced | ❌ | ✅ Partial | ✅ (FSM-based) |
 | **Compliance monitoring** | ✅ CIS | ✅ Advanced | ❌ | ✅ Partial | ✅ |
-| **Real-time monitoring** | ⚠️ Cần Protect add-on | ⚠️ 30 phút – 48h lag | ❌ | ⚠️ Partial | ✅ **(WebSocket native)** |
+| **Real-time monitoring** | ⚠️ Cần Protect add-on | ⚠️ 30 phút – 48h lag | ❌ | ⚠️ Partial | ✅ **(AppSync Subscriptions)** |
 | **Anomaly detection** | ❌ | ❌ | ❌ | ❌ | ✅ **(Isolation Forest)** |
 | **NLP Chatbot** | ❌ | ❌ | ❌ | ❌ | ✅ **(LLM function calling)** |
-| **Dashboard GUI** | ✅ | ✅ | ❌ | ✅ | ✅ (React + Ant Design) |
+| **Dashboard GUI** | ✅ | ✅ | ❌ | ✅ | ✅ (React + Tailwind) |
 
 *Bảng 2: So sánh tính năng*
 
@@ -222,7 +222,7 @@ MDM cloud **Apple-only** nhắm SMB/mid-market. ~200+ pre-built automations ("Bl
 | Tiêu chí | Jamf Pro | Intune | MicroMDM | Fleet | Fluxion |
 |----------|---------|--------|----------|-------|---------|
 | **API design** | REST (dual API) | REST (Graph API) | REST (Basic Auth) | REST + GitOps | **GraphQL (AppSync)** |
-| **Real-time push** | Webhook (bên ngoài) | Polling (hàng giờ) | Webhook (manual) | Polling + webhook | **WebSocket (Redis pub/sub)** |
+| **Real-time push** | Webhook (bên ngoài) | Polling (hàng giờ) | Webhook (manual) | Polling + webhook | **AppSync Subscriptions (GraphQL)** |
 | **Event architecture** | Không | Không | Pub-sub internal | osquery events | **EDA (SNS/SQS full)** |
 | **Command pipeline** | Synchronous APNS | Polling-based | Queue (simple) | osquery live query | **Choreography Saga (SQS)** |
 
@@ -238,9 +238,36 @@ MDM cloud **Apple-only** nhắm SMB/mid-market. ~200+ pre-built automations ("Bl
 | Fleet | Free/Paid tiers | Free self-hosted; Premium tuỳ chỉnh |
 | Mosyle | Per-device | ~$1/device/tháng (business) |
 | Kandji | Per-device | ~$3,20/device/tháng (macOS) |
-| Fluxion | Self-hosted serverless | **AWS pay-per-use (Lambda + RDS + SQS)** |
+| Fluxion | Self-hosted serverless | **~$0,46/device/tháng (100 devices) — xem chi tiết bên dưới** |
 
 *Bảng 4: So sánh pricing model*
+
+### 6.5 Chi Tiết Chi Phí AWS của Fluxion
+
+Fluxion sử dụng mô hình **pay-per-use serverless** — không có licensing fee (open-source). Chi phí hoàn toàn là hạ tầng AWS.
+
+**Giả định:** Mỗi device check-in 24 lần/ngày (mỗi giờ), mỗi check-in = 1 Lambda invoke + 1 SQS message + 1 AppSync query. 1 admin sử dụng dashboard 4h/ngày. Region us-east-1.
+
+| Thành phần | 100 devices | 500 devices | 1.000 devices |
+|-----------|-------------|-------------|---------------|
+| Lambda invocations | ~$0,02 | ~$0,11 | ~$0,22 |
+| SQS messages | ~$0,03 | ~$0,15 | ~$0,29 |
+| AppSync queries (check-ins) | ~$0,29 | ~$1,46 | ~$2,92 |
+| AppSync subscriptions (admin) | ~$0,50 | ~$1,50 | ~$3,00 |
+| RDS db.t3.micro (cố định) | ~$25 | ~$25 | ~$25–$35 |
+| ECS Fargate (cố định) | ~$18 | ~$18 | ~$25 |
+| SNS, S3, CloudWatch | ~$2 | ~$4 | ~$6 |
+| **Tổng (không gồm LLM)** | **~$46** | **~$50** | **~$62** |
+| **Chi phí/device/tháng** | **~$0,46** | **~$0,10** | **~$0,06** |
+
+*Bảng 4b: Ước tính chi phí AWS của Fluxion*
+
+**Nhận xét:**
+- RDS + ECS Fargate chiếm ~94% tổng chi phí ở quy mô nhỏ (100 devices). Lambda/SQS/AppSync gần như không đáng kể cho đến 10.000+ devices.
+- Chi phí biên (*marginal cost*) mỗi device thêm vào < $0,01/tháng — rất thấp nhờ serverless.
+- **Chi phí LLM Chatbot (tuỳ chọn):** Với GPT-4o function calling, ~$0,004/query (simple command) đến ~$0,01/query (complex). Ở mức 10 queries/ngày: +~$1–3/tháng. Có thể giảm 4x nếu dùng model nhẹ hơn (ví dụ: Llama 3 qua Bedrock).
+
+**So sánh trực tiếp:** Fluxion ~$0,46/device/tháng (100 devices) cạnh tranh với Mosyle ($1/device), Kandji ($1,60+/device), và rẻ hơn đáng kể so với Jamf Pro ($13,65/user) và Intune ($8/user) — đồng thời là open-source không có licensing fee.
 
 ---
 
@@ -252,15 +279,15 @@ Từ khảo sát trên, bốn khoảng trống chính trong thị trường MDM 
 
 **Gap 1: Kiến trúc hướng sự kiện (Event-Driven Architecture)**
 
-Không giải pháp nào trong khảo sát sử dụng EDA thuần tuý. Jamf Pro là monolith synchronous; Intune là microservices nhưng polling-based; MicroMDM có pub-sub internal nhưng không phải EDA end-to-end. Fluxion triển khai **EDA toàn diện**: mọi thao tác đều là event → SNS/SQS → Lambda consumer → side-effect → WebSocket notification. Điều này cho phép loose coupling, horizontal scalability, và auditability tự nhiên.
+Không giải pháp nào trong khảo sát sử dụng EDA thuần tuý. Jamf Pro là monolith synchronous; Intune là microservices nhưng polling-based; MicroMDM có pub-sub internal nhưng không phải EDA end-to-end. Fluxion triển khai **EDA toàn diện**: mọi thao tác đều là event → SNS/SQS → Lambda consumer → side-effect → AppSync subscription notification. Điều này cho phép loose coupling, horizontal scalability, và auditability tự nhiên.
 
 **Gap 2: Serverless-first và Infrastructure as Code**
 
 Jamf Pro yêu cầu Java/MySQL server; Intune là PaaS được quản lý bởi Microsoft; MicroMDM yêu cầu self-host server process. Không giải pháp nào cung cấp **IaC-first deployment** với chi phí pay-per-use thực sự. Fluxion sử dụng AWS Lambda (pay-per-invocation), SQS, và Terraform 7 modules — toàn bộ hạ tầng được định nghĩa dưới dạng code, reproducible, và chi phí tỷ lệ thuận với usage.
 
-**Gap 3: Real-time Monitoring với WebSocket Native**
+**Gap 3: Real-time Monitoring với AppSync Subscriptions**
 
-Jamf Pro dashboard là inventory-centric (polling); Intune có lag 30 phút – 48 giờ; MicroMDM không có monitoring. Fluxion tích hợp **WebSocket real-time** (Redis pub/sub bridge) ngay từ core architecture — device state changes, command execution results, và anomaly alerts được push tức thì tới dashboard mà không cần polling.
+Jamf Pro dashboard là inventory-centric (polling); Intune có lag 30 phút – 48 giờ; MicroMDM không có monitoring. Fluxion tích hợp **AppSync GraphQL Subscriptions** ngay từ core architecture — client subscribe GraphQL subscription, AppSync tự động push khi mutation hoàn tất. Device state changes, command execution results, và anomaly alerts được push tức thì tới dashboard mà không cần polling.
 
 **Gap 4: AI-powered Intelligence (Anomaly Detection + NLP Chatbot)**
 
@@ -276,7 +303,7 @@ Fluxion kết hợp Isolation Forest cho anomaly scoring và LLM function callin
 |-----|---------|--------|----------|-------|-------------|
 | Event-driven architecture | ❌ Monolith sync | ⚠️ Microservices, không EDA | ⚠️ Internal pub-sub | ⚠️ osquery events | ✅ **Full EDA** |
 | Serverless + IaC-first | ❌ Java/MySQL | ❌ Azure PaaS managed | ❌ Self-host binary | ⚠️ GitOps, not serverless | ✅ **Lambda + Terraform** |
-| Real-time WebSocket | ❌ Cần add-on | ❌ 30m–48h lag | ❌ Không có | ⚠️ Partial | ✅ **WebSocket native** |
+| Real-time subscriptions | ❌ Cần add-on | ❌ 30m–48h lag | ❌ Không có | ⚠️ Partial | ✅ **AppSync Subscriptions** |
 | AI: Anomaly Detection | ❌ | ❌ | ❌ | ❌ | ✅ **Isolation Forest** |
 | AI: NLP Chatbot | ❌ | ❌ | ❌ | ❌ | ✅ **LLM function calling** |
 | Developer-friendly (API-first) | ⚠️ Dual API | ✅ Graph API | ✅ API-only | ✅ REST + GitOps | ✅ **GraphQL (AppSync)** |
@@ -301,7 +328,7 @@ Fluxion kết hợp Isolation Forest cho anomaly scoring và LLM function callin
 
 Khảo sát cho thấy thị trường MDM hiện tại phân hoá rõ ràng: Jamf Pro thống lĩnh Apple-only với depth vượt trội nhưng kiến trúc cũ; Intune mạnh về cross-platform và ecosystem Microsoft nhưng yếu về Apple depth và real-time; MicroMDM có giá trị giáo dục và protocol-level access nhưng đã EOL.
 
-Fluxion không cạnh tranh trực tiếp với các giải pháp thương mại về feature breadth, mà tập trung vào **bốn đóng góp kỹ thuật**: kiến trúc event-driven serverless, real-time monitoring WebSocket native, Anomaly Detection tự động, và NLP Chatbot quản trị thông minh. Đây là các hướng mà thị trường MDM hiện tại chưa khai thác — tạo ra vị trí nghiên cứu độc đáo cho luận văn.
+Fluxion không cạnh tranh trực tiếp với các giải pháp thương mại về feature breadth, mà tập trung vào **bốn đóng góp kỹ thuật**: kiến trúc event-driven serverless, real-time monitoring qua AppSync Subscriptions, Anomaly Detection tự động, và NLP Chatbot quản trị thông minh. Đây là các hướng mà thị trường MDM hiện tại chưa khai thác — tạo ra vị trí nghiên cứu độc đáo cho luận văn.
 
 ---
 
