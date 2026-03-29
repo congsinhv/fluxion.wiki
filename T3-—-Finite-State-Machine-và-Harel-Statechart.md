@@ -78,6 +78,8 @@ Transitions chỉ xảy ra khi một biểu thức boolean (guard) là `true`. V
 
 DeviceFSM của Fluxion sử dụng FSM phẳng (*flat FSM*) với guard conditions — đủ để mô hình hoá 6 trạng thái thiết bị mà không cần độ phức tạp của full Statechart. Quyết định này tuân theo nguyên tắc KISS: Statechart mang lợi ích rõ ràng khi số lượng states và transitions tăng lên đáng kể.
 
+> **Quyết định triển khai:** Fluxion implement FSM theo hướng **DB-driven** — states và transitions được lưu trong database (bảng `state`, `policy`, `action`) thay vì hardcode trong code. Xem chi tiết schema tại mục 2.20.2.
+
 ---
 
 ## 2.19 DeviceFSM Trong Fluxion
@@ -226,35 +228,34 @@ Guard conditions đảm bảo transitions chỉ xảy ra khi điều kiện tho�
 
 *Bảng 2.15: Custom FSM vs transitions library*
 
-### 2.20.2 Python transitions Library
+### 2.20.2 Python transitions Library *(Tham Khảo)*
 
-Fluxion sử dụng [`transitions`](https://github.com/pytransitions/transitions) — thư viện FSM Python phổ biến, hỗ trợ:
-- Declarative state/transition definition (như code ở 2.19.2)
+> ⚠️ **Fluxion không sử dụng thư viện này.** Mục này giữ lại như tham khảo học thuật. Implementation thực tế dùng **DB-driven FSM** — xem schema bên dưới.
+
+[`transitions`](https://github.com/pytransitions/transitions) là thư viện FSM Python phổ biến, hỗ trợ:
+- Declarative state/transition definition
 - Callbacks: `on_enter_<state>`, `on_exit_<state>`, `before_<trigger>`, `after_<trigger>`
 - Guard conditions via `conditions` parameter
 - Hierarchical states (HierarchicalMachine)
 
-```python
-from transitions import Machine
+**Ưu điểm:** Nhanh, ít boilerplate, visualize được.
+**Nhược điểm:** States hardcoded trong code — không linh hoạt khi cần quản lý qua UI hoặc đa tenant.
 
-class Device:
-    pass
+### 2.20.3 DB-driven FSM (Fluxion Implementation)
 
-device = Device()
-machine = Machine(
-    model=device,
-    states=DEVICE_STATES,
-    transitions=DEVICE_TRANSITIONS,
-    initial="idle",
-    auto_transitions=False,  # chỉ cho phép transitions đã khai báo
-)
+Fluxion lưu trữ toàn bộ FSM definition trong database — states và transitions là dữ liệu, không phải code:
 
-# Sử dụng
-device.state          # "idle"
-device.register_complete()  # trigger transition
-device.state          # "registered"
-device.can_lock()     # False — không ở state "active"
-```
+| Bảng | Vai trò |
+|------|---------|
+| `state` | Định nghĩa các trạng thái (`id smallint`, `name`, `color`) |
+| `policy` | Quy tắc chuyển đổi (`id smallint`, `name`, `service_type_id`, `state_id`) |
+| `action` | Hành động kích hoạt transition (`id uuid`, `name`, `from_state_id`, `apply_policy_id`, `configuration jsonb`, `ext_fields jsonb`) |
+| `milestone` | Lịch sử thực thi (`id uuid`, `device_id`, `assigned_action_id`, `policy_id`, `ext_fields`) |
+
+**Lợi ích so với transitions library:**
+- States/transitions có thể thay đổi mà không cần redeploy code
+- Hỗ trợ audit trail tự nhiên qua bảng `milestone`
+- `action.configuration` (JSONB) cho phép tham số hoá từng hành động
 
 ---
 
