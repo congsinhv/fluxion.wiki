@@ -9,10 +9,10 @@
 
 | Actor | Vai trò | Hành động chính |
 |-------|---------|----------------|
-| **Admin** | Quản trị viên cấp cao | Toàn quyền: wipe, release, quản lý user, cấu hình policy, xem audit log |
-| **Operator** | Quản trị viên vận hành | Lock, unlock, restart, query devices, xem dashboard, dùng chatbot |
+| **Admin** | Quản trị viên cấp cao | Toàn quyền: release, quản lý user, cấu hình policy |
+| **Operator** | Quản trị viên vận hành | Lock, unlock, send message, query devices, dùng chatbot |
 | **Device** | Thiết bị iOS được quản lý | Check-in định kỳ, nhận lệnh qua APNS, báo cáo trạng thái, gửi callback |
-| **System** | Hệ thống tự động | Scheduled tasks, anomaly detection scoring, alert generation, model retraining |
+| **System** | Hệ thống tự động | Scheduled tasks, DLQ processing |
 
 ---
 
@@ -26,10 +26,11 @@
 | FR1.2 | State Management | Quản lý 6 trạng thái FSM: idle → registered → enrolled → active ↔ locked → released |
 | FR1.3 | Remote Lock | Admin/Operator gửi lệnh khóa thiết bị từ xa |
 | FR1.4 | Remote Unlock | Admin/Operator gửi lệnh mở khóa thiết bị |
-| FR1.5 | Remote Wipe | Admin xóa toàn bộ dữ liệu thiết bị (yêu cầu xác nhận) |
-| FR1.6 | Device Release | Admin thu hồi thiết bị khỏi quản lý (yêu cầu xác nhận) |
-| FR1.7 | Device Query | Truy vấn thông tin thiết bị theo ID, trạng thái, hoặc điều kiện lọc |
-| FR1.8 | Device Inventory | Thu thập và hiển thị thông tin: serial, OS version, model, last check-in |
+| FR1.5 | Remote Send Message | Gửi thông báo push tới thiết bị (internal transition — không đổi state, chỉ khi device `active`) |
+| FR1.6 | Remote Lock Message | Khóa thiết bị kèm hiển thị message trên lock screen |
+| FR1.7 | Device Release | Admin thu hồi thiết bị khỏi quản lý (wildcard — từ bất kỳ state nào) |
+| FR1.8 | Device Query | Truy vấn thông tin thiết bị theo ID, trạng thái, hoặc điều kiện lọc |
+| FR1.9 | Device Inventory | Thu thập và hiển thị thông tin: serial, OS version, model, last check-in |
 
 ### FR2: Command Pipeline (Xử lý lệnh phân tán)
 
@@ -37,7 +38,7 @@
 |----|---------|-------|
 | FR2.1 | Command Dispatch | Gửi lệnh qua GraphQL mutation → SNS/SQS → Lambda processing |
 | FR2.2 | APNS Delivery | Gửi push notification tới thiết bị qua Apple Push Notification Service |
-| FR2.3 | Command Tracking | Theo dõi trạng thái lệnh: pending → sent → acknowledged / failed |
+| FR2.3 | Command Tracking | Theo dõi trạng thái lệnh theo action_executions FSM: `ACTION_PENDING` → `ACTION_SENT` → `ACTION_COMPLETED` / `ACTION_FAILED` |
 | FR2.4 | Retry Mechanism | Tự động retry lệnh thất bại (SQS maxReceiveCount=3) |
 | FR2.5 | DLQ Handling | Lệnh thất bại sau 3 retries → Dead Letter Queue → alert |
 | FR2.6 | Bulk Commands | Gửi lệnh đồng thời cho nhiều thiết bị (fan-out qua SNS) |
@@ -53,45 +54,25 @@
 | FR3.4 | Device Detail | Xem chi tiết từng thiết bị: info, state history, command history |
 | FR3.5 | Responsive UI | Dashboard hoạt động trên desktop và tablet browsers |
 
-### FR4: Anomaly Detection (Phát hiện bất thường)
+### FR4: NLP Chatbot (Trợ lý thông minh)
 
 | ID | Yêu cầu | Mô tả |
 |----|---------|-------|
-| FR4.1 | Auto Detection | Tự động phát hiện hành vi bất thường từ device check-in events |
-| FR4.2 | Feature Extraction | Trích xuất 7 features: checkin_interval_cv, command_success_rate, state_change_frequency, failed_auth_count, app_install_frequency, command_queue_depth, checkin_interval_mean |
-| FR4.3 | Anomaly Scoring | Tính anomaly score (0–1) bằng Isolation Forest cho mỗi device |
-| FR4.4 | Alert Generation | Tạo alert khi score > threshold (0.75) → real-time notification |
-| FR4.5 | Alert Dashboard | Hiển thị danh sách alerts, anomaly score heatmap trên dashboard |
-| FR4.6 | Model Retraining | Tự động retrain model hàng tuần trên rolling 30-day window |
+| FR4.1 | Natural Language | Nhận lệnh bằng ngôn ngữ tự nhiên (tiếng Việt + tiếng Anh) |
+| FR4.2 | Intent Recognition | Nhận dạng intents theo actions có trong Fluxion: lock, unlock, send_message, lock_message, release, query devices, device stats, command history |
+| FR4.3 | Function Calling | LLM gọi tools qua structured JSON: query_devices, get_device, send_device_command, get_command_history, get_device_stats |
+| FR4.4 | Action Confirmation | **Tất cả actions** gửi lệnh tới thiết bị đều yêu cầu xác nhận rõ ràng từ user trước khi thực thi |
+| FR4.5 | Conversation Memory | Giữ 10 messages gần nhất cho multi-turn conversation |
+| FR4.6 | Chat History | Lưu trữ và xem lại lịch sử hội thoại |
 
-### FR5: NLP Chatbot (Trợ lý thông minh)
-
-| ID | Yêu cầu | Mô tả |
-|----|---------|-------|
-| FR5.1 | Natural Language | Nhận lệnh bằng ngôn ngữ tự nhiên (tiếng Việt + tiếng Anh) |
-| FR5.2 | Intent Recognition | Nhận dạng 13+ intents: lock, unlock, wipe, query, stats, anomaly... |
-| FR5.3 | Function Calling | LLM gọi 6 tools qua structured JSON: query_devices, get_device, send_device_command, get_command_history, get_device_stats, query_anomaly_alerts |
-| FR5.4 | Safety Confirmation | Lệnh nguy hiểm (wipe, release) yêu cầu xác nhận rõ ràng từ user |
-| FR5.5 | Conversation Memory | Giữ 10 messages gần nhất cho multi-turn conversation |
-| FR5.6 | Chat History | Lưu trữ và xem lại lịch sử hội thoại |
-
-### FR6: Quản lý người dùng và phân quyền (RBAC)
+### FR5: Quản lý người dùng và phân quyền (RBAC)
 
 | ID | Yêu cầu | Mô tả |
 |----|---------|-------|
-| FR6.1 | Authentication | Xác thực user qua AWS Cognito (email/password) |
-| FR6.2 | Role-based Access | 2 roles: Admin (toàn quyền), Operator (hạn chế wipe/release/user management) |
-| FR6.3 | JWT Authorization | Mỗi API request mang JWT token; Lambda validate role trước thực thi |
-| FR6.4 | User Management | Admin tạo, sửa, vô hiệu hoá tài khoản user |
-
-### FR7: Audit Log và Compliance
-
-| ID | Yêu cầu | Mô tả |
-|----|---------|-------|
-| FR7.1 | Command Audit | Log mọi lệnh: ai gửi, thiết bị nào, kết quả, timestamp |
-| FR7.2 | State Audit | Log mọi FSM state transition: from_state, to_state, trigger, timestamp |
-| FR7.3 | Chat Audit | Log mọi chatbot interaction: user, intent, tool calls, response |
-| FR7.4 | Anomaly Audit | Log mọi anomaly alert: device, score, features, resolved status |
+| FR5.1 | Authentication | Xác thực user qua AWS Cognito (email/password) |
+| FR5.2 | Role-based Access | 2 roles: Admin (toàn quyền), Operator (hạn chế release/user management) |
+| FR5.3 | JWT Authorization | Mỗi API request mang JWT token; Lambda validate role trước thực thi |
+| FR5.4 | User Management | Admin tạo, sửa, vô hiệu hoá tài khoản user |
 
 ---
 
@@ -103,10 +84,9 @@
 |----|--------|---------|
 | NFR1.1 | API response time (GraphQL query) | < 200ms p95 |
 | NFR1.2 | Command delivery (dispatch → APNS) | < 5s p95 |
-| NFR1.3 | Anomaly scoring latency | < 100ms per device |
-| NFR1.4 | Chatbot response time | < 3s (bao gồm LLM API call) |
-| NFR1.5 | Dashboard load time | < 2s initial load |
-| NFR1.6 | Real-time update latency | < 1s (AppSync subscription push) |
+| NFR1.3 | Chatbot response time | < 3s (bao gồm LLM API call) |
+| NFR1.4 | Dashboard load time | < 2s initial load |
+| NFR1.5 | Real-time update latency | < 1s (AppSync subscription push) |
 
 ### NFR2: Khả năng mở rộng (Scalability)
 
@@ -126,7 +106,7 @@
 | NFR3.3 | Data encryption | TLS 1.2+ in transit; AES-256 at rest (RDS, S3) |
 | NFR3.4 | OWASP compliance | Tuân thủ OWASP API Security Top 10 |
 | NFR3.5 | Input validation | Validate tất cả input tại API layer; sanitize trước DB query |
-| NFR3.6 | Chatbot safety | confirmed=false gate; role check trước command execution |
+| NFR3.6 | Chatbot safety | Tất cả command actions cần confirmed=true; role check trước execution |
 
 ### NFR4: Độ tin cậy (Reliability)
 
@@ -135,8 +115,7 @@
 | NFR4.1 | Message durability | SQS message retention 4 ngày; DLQ cho failed messages |
 | NFR4.2 | Retry policy | 3 retries với exponential backoff trước DLQ |
 | NFR4.3 | Data backup | RDS automated backup 7 ngày; point-in-time recovery |
-| NFR4.4 | Graceful degradation | Anomaly detection failure không block command pipeline |
-| NFR4.5 | Idempotency | Command execution idempotent (duplicate SQS messages safe) |
+| NFR4.4 | Idempotency | Command execution idempotent (duplicate SQS messages safe) |
 
 ### NFR5: Chi phí vận hành (Cost Efficiency)
 
@@ -154,7 +133,7 @@
 | NFR6.1 | Infrastructure as Code | Terraform 7 modules; toàn bộ hạ tầng reproducible |
 | NFR6.2 | CI/CD | GitHub Actions: lint → test → deploy |
 | NFR6.3 | Code structure | Monorepo; mỗi Lambda handler < 200 LOC |
-| NFR6.4 | Documentation | API spec (GraphQL schema), wiki pages, inline comments |
+| NFR6.4 | Logging & Monitoring | CloudWatch Logs cho tất cả Lambda/ECS; CloudWatch Metrics cho alerting |
 
 ---
 
@@ -165,10 +144,8 @@
 | **FR1** Device Lifecycle | Device list, detail views | Queries, Mutations, Subscriptions | device-resolver, action-resolver | action-trigger-sqs | checkin-ecs | devices, action_executions | APNS |
 | **FR2** Command Pipeline | Command status UI | Mutations (sendCommand) | action-resolver → action-trigger | SNS fan-out → SQS | checkin-ecs (callback) | action_executions | APNS |
 | **FR3** Dashboard | React + Tailwind | Subscriptions (onStateChange) | All resolvers | — | — | All tables | — |
-| **FR4** Anomaly Detection | Alert widgets | Mutation (triggerAlert), Subscription | anomaly-scorer Lambda | SQS trigger | — | device_alerts, device_events | — |
-| **FR5** NLP Chatbot | Chat UI component | — (REST API) | chat-handler Lambda | — | — | chat_sessions, chat_messages | LLM API (GPT-4o mini) |
-| **FR6** RBAC | Login, user management | Cognito authorizer | All (JWT validation) | — | — | users | AWS Cognito |
-| **FR7** Audit | Audit log viewer | Queries | All (log on execute) | — | — | All tables (audit columns) | — |
+| **FR4** NLP Chatbot | Chat UI component | — (REST API) | chat-handler Lambda | — | — | chat_sessions, chat_messages | LLM API (GPT-4o mini) |
+| **FR5** RBAC | Login, user management | Cognito authorizer | All (JWT validation) | — | — | users | AWS Cognito |
 
 ---
 
@@ -179,7 +156,17 @@
 | FR1 Device Lifecycle | **P0 — Critical** | Core MDM functionality; thesis foundation |
 | FR2 Command Pipeline | **P0 — Critical** | Demonstrates EDA + Saga patterns |
 | FR3 Dashboard | **P1 — High** | Demo requirement; real-time showcase |
-| FR6 RBAC | **P1 — High** | Security foundation; enables FR5 safety |
-| FR4 Anomaly Detection | **P1 — High** | Thesis differentiator (AI module 1) |
-| FR5 NLP Chatbot | **P1 — High** | Thesis differentiator (AI module 2) |
-| FR7 Audit | **P2 — Medium** | Nice-to-have for thesis demo; essential for production |
+| FR5 RBAC | **P1 — High** | Security foundation; enables FR4 safety |
+| FR4 NLP Chatbot | **P1 — High** | Thesis differentiator (AI module) |
+
+---
+
+## 3.6 Danh Sách Actions Trong Fluxion
+
+| Action | FSM Trigger | Source State | Dest State | Mô tả |
+|--------|------------|-------------|-----------|-------|
+| `lock` | lock | active | locked | Khóa thiết bị |
+| `unlock` | unlock | locked | active | Mở khóa thiết bị |
+| `send_message` | notify | active | active *(internal)* | Gửi push message, không đổi state |
+| `lock_message` | lock | active | locked | Khóa thiết bị + hiển thị message trên lock screen |
+| `release` | release | * *(any)* | released | Thu hồi thiết bị khỏi quản lý |
