@@ -1,0 +1,177 @@
+# Use Case Diagram — Fluxion MDM
+
+> **Issue:** [#22 — Vẽ Use Case Diagram](https://github.com/congsinhv/fluxion/issues/22)
+> **Tuần:** 4 | **14/04 – 20/04/2026**
+
+---
+
+## 3.10 Use Case Diagram
+
+```mermaid
+graph LR
+    subgraph Actors
+        ADMIN((Admin))
+        OPERATOR((Operator))
+        DEVICE((Device))
+        SYSTEM((System))
+    end
+
+    subgraph "Device Management"
+        UC1[Enroll Device]
+        UC2[Lock Device]
+        UC3[Unlock Device]
+        UC4[Send Message]
+        UC5[Lock with Message]
+        UC6[Release Device]
+        UC7[Query Devices]
+        UC8[View Device Detail]
+    end
+
+    subgraph "Command Pipeline"
+        UC9[Track Command Status]
+        UC10[View Command History]
+        UC11[Send Bulk Commands]
+    end
+
+    subgraph "Dashboard"
+        UC12[View Dashboard Overview]
+        UC13[Receive Real-time Updates]
+    end
+
+    subgraph "NLP Chatbot"
+        UC14[Chat Natural Language]
+        UC15[Confirm Action]
+    end
+
+    subgraph "User Management"
+        UC16[Login / Logout]
+        UC17[Manage Users]
+    end
+
+    subgraph "System Operations"
+        UC18[Process Device Check-in]
+        UC19[Retry Failed Commands]
+        UC20[Process DLQ]
+    end
+
+    ADMIN --> UC1 & UC2 & UC3 & UC4 & UC5 & UC6 & UC7 & UC8
+    ADMIN --> UC9 & UC10 & UC11
+    ADMIN --> UC12 & UC13
+    ADMIN --> UC14 & UC15
+    ADMIN --> UC16 & UC17
+
+    OPERATOR --> UC2 & UC3 & UC4 & UC5 & UC7 & UC8
+    OPERATOR --> UC9 & UC10
+    OPERATOR --> UC12 & UC13
+    OPERATOR --> UC14 & UC15
+    OPERATOR --> UC16
+
+    DEVICE --> UC18
+
+    SYSTEM --> UC19 & UC20
+```
+
+---
+
+## 3.11 Danh Sách Use Cases
+
+### Device Management
+
+| UC | Tên | Actor(s) | Mô tả |
+|----|-----|---------|-------|
+| UC1 | Enroll Device | Admin | Đăng ký thiết bị iOS qua ADE/DEP; FSM: idle → registered → enrolled → active |
+| UC2 | Lock Device | Admin, Operator | Gửi lệnh khóa; FSM: active → locked |
+| UC3 | Unlock Device | Admin, Operator | Gửi lệnh mở khóa; FSM: locked → active |
+| UC4 | Send Message | Admin, Operator | Gửi push message tới device; internal transition (state không đổi, chỉ khi active) |
+| UC5 | Lock with Message | Admin, Operator | Khóa thiết bị + hiển thị message trên lock screen; FSM: active → locked |
+| UC6 | Release Device | Admin | Thu hồi thiết bị; FSM: * → released (wildcard) |
+| UC7 | Query Devices | Admin, Operator | Truy vấn danh sách thiết bị theo state, search, filter |
+| UC8 | View Device Detail | Admin, Operator | Xem thông tin chi tiết: serial, OS, state, history |
+
+### Command Pipeline
+
+| UC | Tên | Actor(s) | Mô tả |
+|----|-----|---------|-------|
+| UC9 | Track Command Status | Admin, Operator | Xem real-time trạng thái: ACTION_PENDING → ACTION_SENT → ACTION_COMPLETED/FAILED |
+| UC10 | View Command History | Admin, Operator | Xem lịch sử lệnh theo thiết bị hoặc thời gian |
+| UC11 | Send Bulk Commands | Admin | Gửi lệnh đồng thời cho nhiều devices (fan-out SNS) |
+
+### Dashboard
+
+| UC | Tên | Actor(s) | Mô tả |
+|----|-----|---------|-------|
+| UC12 | View Dashboard Overview | Admin, Operator | Tổng quan: device count theo state, biểu đồ thống kê |
+| UC13 | Receive Real-time Updates | Admin, Operator | Nhận cập nhật tức thì qua AppSync Subscriptions |
+
+### NLP Chatbot
+
+| UC | Tên | Actor(s) | Mô tả |
+|----|-----|---------|-------|
+| UC14 | Chat Natural Language | Admin, Operator | Gửi lệnh bằng tiếng Việt/Anh; LLM nhận dạng intent + gọi tool |
+| UC15 | Confirm Action | Admin, Operator | Xác nhận action trước khi thực thi (tất cả commands đều cần confirm) |
+
+### User Management
+
+| UC | Tên | Actor(s) | Mô tả |
+|----|-----|---------|-------|
+| UC16 | Login / Logout | Admin, Operator | Xác thực qua Cognito; nhận JWT token |
+| UC17 | Manage Users | Admin | Tạo, sửa, vô hiệu hoá tài khoản user; gán role |
+
+### System Operations
+
+| UC | Tên | Actor(s) | Mô tả |
+|----|-----|---------|-------|
+| UC18 | Process Device Check-in | Device | Device gửi callback sau khi thực thi lệnh; checkin-ecs cập nhật FSM + action status |
+| UC19 | Retry Failed Commands | System | SQS tự động retry message thất bại (maxReceiveCount=3) |
+| UC20 | Process DLQ | System | Xử lý messages trong Dead Letter Queue; alert ops |
+
+---
+
+## 3.12 Use Case Descriptions (Brief Format)
+
+### UC2: Lock Device
+
+| Field | Detail |
+|-------|--------|
+| **Actor** | Admin, Operator |
+| **Precondition** | Device state = `active`; user authenticated với role Admin hoặc Operator |
+| **Main Flow** | 1. User chọn device trên dashboard (hoặc qua chatbot)<br/>2. User chọn action "Lock"<br/>3. System yêu cầu xác nhận<br/>4. User xác nhận<br/>5. System dispatch lệnh qua command pipeline<br/>6. Dashboard cập nhật real-time: ACTION_PENDING → ACTION_SENT → ACTION_COMPLETED<br/>7. Device state chuyển sang `locked` |
+| **Alternative** | 4a. User huỷ → không thực thi<br/>6a. APNS delivery thất bại → retry 3 lần → DLQ |
+| **Postcondition** | Device state = `locked`; action_execution = ACTION_COMPLETED |
+
+### UC14: Chat Natural Language
+
+| Field | Detail |
+|-------|--------|
+| **Actor** | Admin, Operator |
+| **Precondition** | User authenticated; chat session active |
+| **Main Flow** | 1. User nhập lệnh: "khóa thiết bị iPhone-001"<br/>2. LLM nhận dạng intent = lock, entity = iPhone-001<br/>3. LLM gọi tool `send_device_command(device_id, "lock", confirmed=false)`<br/>4. System trả về confirmation prompt<br/>5. LLM hiển thị: "Xác nhận khóa thiết bị iPhone-001?"<br/>6. User: "xác nhận"<br/>7. LLM gọi `send_device_command(confirmed=true)`<br/>8. System thực thi command pipeline<br/>9. LLM trả kết quả: "Đã gửi lệnh khóa thiết bị iPhone-001" |
+| **Alternative** | 2a. Intent không rõ → LLM hỏi làm rõ<br/>3a. Device không tìm thấy → LLM gọi `query_devices` để gợi ý<br/>6a. User: "huỷ" → không thực thi |
+| **Postcondition** | Chat messages lưu vào RDS; command dispatched nếu confirmed |
+
+---
+
+## 3.13 Actor — Use Case Access Matrix
+
+| Use Case | Admin | Operator | Device | System |
+|----------|-------|----------|--------|--------|
+| UC1 Enroll | ✅ | — | — | — |
+| UC2 Lock | ✅ | ✅ | — | — |
+| UC3 Unlock | ✅ | ✅ | — | — |
+| UC4 Send Message | ✅ | ✅ | — | — |
+| UC5 Lock w/ Message | ✅ | ✅ | — | — |
+| UC6 Release | ✅ | — | — | — |
+| UC7 Query | ✅ | ✅ | — | — |
+| UC8 Detail | ✅ | ✅ | — | — |
+| UC9 Track Status | ✅ | ✅ | — | — |
+| UC10 History | ✅ | ✅ | — | — |
+| UC11 Bulk | ✅ | — | — | — |
+| UC12 Dashboard | ✅ | ✅ | — | — |
+| UC13 Real-time | ✅ | ✅ | — | — |
+| UC14 Chat | ✅ | ✅ | — | — |
+| UC15 Confirm | ✅ | ✅ | — | — |
+| UC16 Login | ✅ | ✅ | — | — |
+| UC17 Manage Users | ✅ | — | — | — |
+| UC18 Check-in | — | — | ✅ | — |
+| UC19 Retry | — | — | — | ✅ |
+| UC20 DLQ | — | — | — | ✅ |

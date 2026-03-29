@@ -26,4 +26,6 @@ Tài liệu nghiên cứu và phân tích cho dự án Fluxion — Hệ thống 
 
 ### Chương 3: Phân Tích & Thiết Kế
 
-- [[T4 — Phân tích yêu cầu hệ thống]] — FR (7 nhóm, 38 yêu cầu), NFR (6 nhóm, 23 chỉ số), FR→component mapping
+- [[T4 — Phân tích yêu cầu hệ thống]] — FR (5 nhóm, 30 yêu cầu), NFR (6 nhóm, 20 chỉ số), actions table
+- [[T4 — Thiết kế kiến trúc tổng thể]] — Component diagram, deployment diagram, data flows
+- [[T4 — Use Case Diagram]] — 20 use cases, 4 actors, access matrix
