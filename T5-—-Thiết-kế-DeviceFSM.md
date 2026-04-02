@@ -157,12 +157,14 @@ Theo wiki nghiên cứu ([T3 — FSM](https://github.com/congsinhv/fluxion/wiki/
 CREATE TABLE services (
     id SMALLINT PRIMARY KEY,
     name VARCHAR(50) UNIQUE NOT NULL,       -- Postpaid, Supply Chain
-    is_enabled BOOL
+    is_enabled BOOL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 CREATE TABLE states (
     id SMALLINT PRIMARY KEY,
     name VARCHAR(50) UNIQUE NOT NULL,       -- Idle, Registered, Enrolled, Active, Locked, Released
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 -- Policy: quy tắc áp dụng cho device (mỗi policy gắn với 1 state)
@@ -171,7 +173,8 @@ CREATE TABLE policies (
     name VARCHAR(100) NOT NULL,             -- Idle, Registered, Enrolled, Active, Locked, Released
     service_type_id SMALLINT REFERENCES services(id),               -- loại dịch vụ (Postpaid, etc.)
     state_id SMALLINT REFERENCES states(id), -- state mà policy này đại diện
-    color VARCHAR(6)                        -- hex color
+    color VARCHAR(6),                       -- hex color
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 -- Action: hành động kích hoạt transition
@@ -183,7 +186,8 @@ CREATE TABLE actions (
     service_type_id SMALLINT REFERENCES services(id),
     apply_policy_id SMALLINT REFERENCES policies(id),   -- destination policy → state
     configuration JSONB,                     -- tham số cho action (message text, etc.)
-    ext_fields JSONB                         -- metadata mở rộng
+    ext_fields JSONB,                        -- metadata mở rộng
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 -- Milestone: lịch sử thực thi (device history)

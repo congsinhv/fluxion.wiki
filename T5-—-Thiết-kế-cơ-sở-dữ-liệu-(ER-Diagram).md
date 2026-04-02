@@ -35,11 +35,13 @@ erDiagram
         smallint id PK
         varchar name UK
         bool is_enabled
+        timestamptz created_at
     }
 
     states {
         smallint id PK
         varchar name UK
+        timestamptz created_at
     }
 
     policies {
@@ -48,6 +50,7 @@ erDiagram
         smallint service_type_id FK
         smallint state_id FK
         varchar color
+        timestamptz created_at
     }
 
     actions {
@@ -59,6 +62,7 @@ erDiagram
         smallint apply_policy_id FK
         jsonb configuration
         jsonb ext_fields
+        timestamptz created_at
     }
 
     devices {
