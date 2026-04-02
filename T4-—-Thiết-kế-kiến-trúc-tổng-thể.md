@@ -13,82 +13,71 @@ Fluxion được thiết kế theo kiến trúc **100% serverless, event-driven*
 
 ```mermaid
 graph TB
-    subgraph "UI Layer"
-        FE[React + Tailwind Dashboard]
-        CHAT[Chat UI Component]
+    subgraph "External"
+        LLM[LLM API — GPT-4o mini]
+        IOS_3RD[ios-3rd-party — Apple APNS]
+        IOS_DEV[iOS Device]
     end
 
-    subgraph "BE Layer"
-        APPSYNC[AWS AppSync<br/>Unified GraphQL API]
-        COGNITO[AWS Cognito<br/>Authentication]
+    subgraph "UI Layer"
+        CLIENT[Client — React + Tailwind]
+    end
 
-        DR[device-resolver λ]
+    subgraph "BE Layer — Resolvers"
+        APPSYNC[AWS AppSync]
+        COGNITO[AWS Cognito]
+        CH[chat-resolver λ]
         UR[user-resolver λ]
         PR[platform-resolver λ]
+        DR[device-resolver λ]
+        UPR[upload-resolver λ]
         AR[action-resolver λ]
+    end
+
+    subgraph "BE Layer — Workers"
+        SQS_UP[upload-processor-sqs]
+        UP[upload-processor λ]
+        SQS_AT[action-trigger-sqs]
         AT[action-trigger λ]
         CK[checkin-handler λ]
-        CH[chat-handler λ]
+        SQS_CK[checkin-handler-sqs]
     end
 
     subgraph "Event Layer"
-        SNS_CMD[command-sns<br/>SNS Topic]
-        SNS_CHECKIN[checkin-sns<br/>SNS Topic]
-        SQS_AT[action-trigger-sqs]
+        SNS[device-event-sns]
         SQS_OEM[apple-process-action-sqs]
-        SQS_CK[checkin-handler-sqs]
-        DLQ[Dead Letter Queue]
     end
 
     subgraph "OEM Layer"
-        APIGW[API Gateway<br/>fluxion.oem-service.com/api/v1/apple]
         OEM_L[apple-process-action λ]
-        CACHE[(Redis / DynamoDB<br/>Command Cache)]
+        APIGW[fluxion-oem-service — API Gateway]
+        CACHE[(ElastiCache Redis)]
     end
 
     subgraph "Data Layer"
         RDS[(RDS PostgreSQL)]
-        S3[(S3 Bucket)]
     end
 
-    subgraph "External"
-        APNS[Apple APNS]
-        LLM[LLM API<br/>GPT-4o mini]
-        DEVICE[iOS Devices]
-    end
-
-    FE & CHAT -->|GraphQL| APPSYNC
-    FE -->|Auth| COGNITO
+    LLM -.-> CH
+    CLIENT --> APPSYNC
+    CLIENT --> COGNITO
     COGNITO -->|JWT| APPSYNC
 
-    APPSYNC --> DR & UR & PR & AR & CH
+    APPSYNC --> CH & UR & PR & DR & UPR & AR
 
-    AR -->|enqueue| SQS_AT
-    SQS_AT --> AT
-    AT -->|publish| SNS_CMD
-    SNS_CMD --> SQS_OEM
-    SQS_OEM --> OEM_L
+    UPR --> SQS_UP --> UP --> RDS
+    AR --> SQS_AT --> AT --> RDS
+    CH & UR & PR & DR --> RDS
 
-    OEM_L -->|cache command| CACHE
-    OEM_L -->|POST /apns| APIGW
-    APIGW -->|proxy| APNS
-    APNS -->|wake| DEVICE
+    AT -->|publish| SNS
+    SNS --> SQS_OEM --> OEM_L
+    OEM_L <--> CACHE
+    OEM_L -->|POST /apns| APIGW -->|proxy| IOS_3RD
+    IOS_DEV -->|PUT /mdm| APIGW -->|invoke| OEM_L
+    OEM_L --> SQS_CK --> CK --> RDS
 
-    DEVICE -->|PUT /mdm| APIGW
-    APIGW -->|invoke| OEM_L
-    OEM_L -->|read command| CACHE
-    OEM_L -->|publish result| SNS_CHECKIN
-    SNS_CHECKIN --> SQS_CK
-    SQS_CK --> CK
-
-    DR & UR & PR & AR & AT & CK --> RDS
-    CH -->|query/mutate| RDS
-    CH -->|API call| LLM
-
-    CK -->|state change| APPSYNC
-    APPSYNC -->|subscription push| FE
-
-    SQS_AT & SQS_APNS -->|3 failures| DLQ
+    CK -->|subscription trigger| APPSYNC
+    APPSYNC -->|subscription push| CLIENT
 ```
 
 ### 3.7.2 3-Layer Architecture
@@ -112,17 +101,19 @@ graph TB
 #### BE Layer — Lambda Resolvers (AppSync)
 | Lambda | Vai trò |
 |--------|---------|
-| `device-resolver` | CRUD devices, query by state/ID |
+| `chat-resolver` | Process chat → LLM (GPT-4o mini) → tool calls → response |
 | `user-resolver` | CRUD users, role management |
 | `platform-resolver` | Platform-level queries (stats, aggregates) |
+| `device-resolver` | CRUD devices, query by state/ID |
+| `upload-resolver` | Validate upload request + enqueue to SQS |
 | `action-resolver` | Validate action + enqueue to SQS |
-| `chat-handler` | Process chat → LLM → tool calls → response |
 
 #### BE Layer — Lambda Workers
 | Lambda | Trigger | Vai trò |
 |--------|---------|---------|
-| `action-trigger` | SQS | INSERT action_executions (ACTION_PENDING), UPDATE devices.assigned_action_id, publish command to SNS |
-| `checkin-handler` | SQS (from OEM) | Process device events → update DB (tokens, device info, action results) |
+| `upload-processor` | SQS (`upload-processor-sqs`) | Batch INSERT devices + device_informations vào RDS |
+| `action-trigger` | SQS (`action-trigger-sqs`) | INSERT action_executions (ACTION_PENDING), UPDATE devices, publish command → SNS |
+| `checkin-handler` | SQS (`checkin-handler-sqs`, from OEM) | Process device events → update DB (tokens, device info, action results) |
 
 #### OEM Layer
 | Component | Type | Vai trò |
@@ -143,11 +134,11 @@ graph TB
 #### Event Layer
 | Component | Vai trò |
 |-----------|---------|
-| `command-sns` | Fan-out commands từ BE → OEM |
-| `checkin-sns` | Fan-out device events từ OEM → BE |
+| `device-event-sns` | Fan-out commands từ BE → OEM |
+| `upload-processor-sqs` | Buffer cho upload-processor Lambda |
 | `action-trigger-sqs` | Buffer cho action-trigger Lambda |
-| `apple-process-action-sqs` | Buffer cho apple-process-action Lambda |
-| `checkin-handler-sqs` | Buffer cho checkin-handler Lambda |
+| `apple-process-action-sqs` | Buffer cho apple-process-action Lambda (from SNS) |
+| `checkin-handler-sqs` | Buffer cho checkin-handler Lambda (from OEM) |
 | DLQ | Capture messages thất bại sau 3 retries |
 
 #### Data Layer
