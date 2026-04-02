@@ -32,4 +32,5 @@ Tài liệu nghiên cứu và phân tích cho dự án Fluxion — Hệ thống 
 - [[T5 — Thiết kế DeviceFSM]] — State diagram, 12 actions, guards, implicit DB-driven FSM (state/policy/action)
 - [[T5 — Thiết kế Command Pipeline (Sequence Diagram)]] — Happy/failure/bulk paths, SQS config, enrollment flow
 - [[T5 — Thiết kế cơ sở dữ liệu (ER Diagram)]] — 12 tables, ER diagram, indexes, migration SQL
+- [[T5 — Định nghĩa API Contract (GraphQL Schema)]] — Types, Queries, Mutations, Subscriptions, error codes, auth flow
 - [[T5 — Thiết kế module NLP Chatbot]] — 3 conversation flows, 5 tools, system prompt, Lambda architecture
