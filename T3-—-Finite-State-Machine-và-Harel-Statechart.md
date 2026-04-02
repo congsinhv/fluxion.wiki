@@ -97,63 +97,37 @@ DeviceFSM của Fluxion sử dụng FSM phẳng (*flat FSM*) với guard conditi
 
 *Bảng 2.14: DeviceFSM states trong Fluxion*
 
-### 2.19.2 Định Nghĩa Transitions
+### 2.19.2 Định Nghĩa Transitions (DB-Driven)
 
-```python
-DEVICE_STATES = [
-    "idle",
-    "registered",
-    "enrolled",
-    "active",
-    "locked",
-    "released",
-]
+Transitions **không hardcode trong code**. Chúng được biểu diễn implicit qua quan hệ giữa 3 bảng DB:
 
-DEVICE_TRANSITIONS = [
-    # Đăng ký hoàn tất
-    {
-        "trigger": "register_complete",
-        "source":  "idle",
-        "dest":    "registered",
-    },
-    # Bắt đầu enrollment (MDM profile push)
-    {
-        "trigger": "enroll_start",
-        "source":  "registered",
-        "dest":    "enrolled",
-    },
-    # Enrollment hoàn tất — device sẵn sàng quản lý
-    # Source nhiều state: hỗ trợ fast-path enrollment (bỏ qua intermediate states)
-    {
-        "trigger": "enroll_complete",
-        "source":  ["idle", "registered", "enrolled"],
-        "dest":    "active",
-    },
-    # Khóa thiết bị (mất/trộm/vi phạm)
-    {
-        "trigger": "lock",
-        "source":  "active",
-        "dest":    "locked",
-    },
-    # Mở khóa thiết bị
-    {
-        "trigger": "unlock",
-        "source":  "locked",
-        "dest":    "active",
-    },
-    # Release: loại khỏi MDM từ BẤT KỲ state nào
-    {
-        "trigger": "release",
-        "source":  "*",   # wildcard — áp dụng cho tất cả states
-        "dest":    "released",
-    },
-]
+| Bảng | Vai trò trong FSM |
+|------|-------------------|
+| `state` | Định nghĩa các trạng thái hợp lệ |
+| `action` | `from_state_id` = source state, `apply_policy_id` = destination (via policy) |
+| `policy` | `state_id` = state mà policy đại diện → destination state |
+
+```
+action.from_state_id ──→ state (source)
+action.apply_policy_id ──→ policy.state_id ──→ state (destination)
 ```
 
+| Action | Source State | Destination Policy → State |
+|--------|-------------|---------------------------|
+| Register Complete | idle | Registered Policy → registered |
+| Enroll Start | registered | Enrolled Policy → enrolled |
+| Enroll Complete | idle, registered, enrolled | Active Policy → active |
+| Lock Device | active | Locked Policy → locked |
+| Unlock Device | locked | Active Policy → active |
+| Send Message | active | Active Policy → active *(internal)* |
+| Lock Message | locked | Locked Policy → locked *(internal)* |
+| Release Device | NULL *(wildcard)* | Released Policy → released |
+
 **Lưu ý thiết kế:**
-- `enroll_complete` có nhiều source states → hỗ trợ *fast-path enrollment* (Apple DEP có thể skip bước `registered` → `enrolled` và đến thẳng `active`)
-- `release` dùng wildcard `"*"` → admin có thể thu hồi thiết bị từ bất kỳ state nào (mất thiết bị khi đang `locked`, hết hợp đồng khi đang `active`, v.v.)
-- `notify` không thay đổi state → *internal transition* (gửi thông báo mà không chuyển state)
+- `Enroll Complete` có nhiều source states → hỗ trợ *fast-path enrollment* (Apple DEP có thể skip bước `registered` → `enrolled` và đến thẳng `active`)
+- `Release Device` dùng `from_state_id = NULL` (wildcard) → admin có thể thu hồi thiết bị từ bất kỳ state nào
+- `Send Message` và `Lock Message` là *internal transitions* — `apply_policy_id` trỏ về cùng state, không đổi `current_policy_id`
+- Xem chi tiết schema tại [T5 — Thiết kế DeviceFSM](https://github.com/congsinhv/fluxion/wiki/T5-—-Thiết-kế-DeviceFSM) mục 3.18
 
 ### 2.19.3 State Diagram
 
@@ -260,20 +234,30 @@ Fluxion lưu trữ toàn bộ FSM definition trong database — states và trans
 
 ---
 
-## 2.21 Tích Hợp DeviceFSM với action_executions
+## 2.21 Tích Hợp Device State với action_executions
 
-DeviceFSM (device lifecycle) và action_executions FSM (command execution — mục 2.11) là **hai FSM độc lập** nhưng liên kết:
+Device state (via `current_policy_id`) và action_executions FSM (command execution — mục 2.11) là **hai FSM độc lập** nhưng liên kết:
 
 ```
-Admin gửi lệnh "lock"
+Admin gửi lệnh "Lock Device"
     → action_executions FSM: ACTION_PENDING → ACTION_SENT → ACTION_COMPLETED
-    → (khi ACTION_COMPLETED) → DeviceFSM: active → locked
+    → (khi ACTION_COMPLETED) → Device: current_policy_id = action.apply_policy_id (locked)
 ```
 
-`checkin-ecs` sau khi nhận device callback:
-1. UPDATE `action_executions` SET state = `ACTION_COMPLETED`
-2. Trigger DeviceFSM transition tương ứng (ví dụ: `device.lock()`)
-3. UPDATE `devices` SET state = new DeviceFSM state
+**Action Execution Flow:**
+
+1. **action-resolver**: Validate `device.assigned_action_id IS NULL` (not busy) + `action.from_state_id == device.state_id` (valid transition)
+2. **action-trigger**: INSERT `action_executions` (ACTION_PENDING) + UPDATE `devices.assigned_action_id`
+3. **ios-process-action**: Gửi APNS command → publish event
+4. **checkin-ecs**: Nhận event → UPDATE `action_executions` SET status = `ACTION_SENT`
+5. **iOS Device**: Apply action → callback POST /checkin
+6. **checkin-ecs**: Nhận callback →
+   - Tìm `policy` từ `action.apply_policy_id` (via `device.assigned_action_id`)
+   - UPDATE `devices` SET `current_policy_id = policy.id`, `assigned_action_id = NULL`
+   - INSERT `milestones` (device history)
+   - UPDATE `action_executions` SET status = `ACTION_COMPLETED`
+
+> Xem chi tiết flow tại [T5 — Thiết kế DeviceFSM](https://github.com/congsinhv/fluxion/wiki/T5-—-Thiết-kế-DeviceFSM) mục 3.19
 
 ---
 
@@ -281,13 +265,14 @@ Admin gửi lệnh "lock"
 
 | Khái niệm lý thuyết | Nguồn | Biểu hiện trong Fluxion |
 |---------------------|-------|------------------------|
-| FSM quintuple (Q, Σ, δ, q₀, F) | [1] | DeviceFSM: 6 states, 7 triggers, δ=DEVICE_TRANSITIONS |
-| Moore Machine | [1] | Device state xác định actions được phép, độc lập với input |
-| Guard conditions | Harel [5] | Validate certificate, permission, pending actions |
-| Wildcard source (`*`) | [5] | `release` từ bất kỳ state nào |
-| Fast-path enrollment | — | `enroll_complete` có nhiều source states (DEP support) |
+| FSM quintuple (Q, Σ, δ, q₀, F) | [1] | 6 states, 8 triggers, δ = implicit via `action → policy → state` |
+| Moore Machine | [1] | Device state (via `current_policy_id`) xác định actions được phép |
+| Guard conditions | Harel [5] | `action.from_state_id == device.state_id` + busy check + role check |
+| Wildcard source (`*`) | [5] | `Release Device`: `from_state_id = NULL` — từ bất kỳ state |
+| Fast-path enrollment | — | `Enroll Complete` có nhiều source states (DEP support) |
 | Terminal state | [1] | `released` — không có transition ra |
-| Two FSMs linked | — | action_executions FSM → trigger DeviceFSM transition |
+| Two FSMs linked | — | action_executions FSM (ACTION_COMPLETED) → update `device.current_policy_id` |
+| DB-driven FSM | — | Transitions implicit qua `state` + `action` + `policy` tables, không hardcode |
 
 *Bảng 2.16: Ánh xạ lý thuyết FSM — thực tiễn Fluxion*
 

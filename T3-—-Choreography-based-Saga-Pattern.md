@@ -84,11 +84,12 @@ Fluxion đã dùng SNS/SQS theo EDA pattern (T2). Choreography là **mô hình g
 
 | Bước | Service | Giao dịch cục bộ | State sau bước | Sự kiện xuất bản |
 |------|---------|-----------------|----------------|-----------------|
-| 1 | `action-resolver` Lambda | Validate + enqueue vào action-trigger-sqs | — | `ActionTriggered` |
+| 1 | `action-resolver` Lambda | Validate (busy check + transition check + role) + enqueue | — | `ActionTriggered` |
 | 2 | `action-trigger` Lambda | INSERT `action_executions` (ACTION_PENDING) + UPDATE device assigned_action_id | `ACTION_PENDING` | `CommandCreated` (→ device-event-sns) |
-| 3 | `ios-process-action` Lambda | Gửi APNS push thành công + UPDATE ACTION_SENT | `ACTION_SENT` | `APNSSent` |
-| 4 | iOS Device | Thực thi lệnh (apply action) | — | HTTP callback → `checkin-ecs` |
-| 5 | `checkin-ecs` | UPDATE ACTION_COMPLETED + UPDATE device status | `ACTION_COMPLETED` | — |
+| 3 | `ios-process-action` Lambda | Gửi APNS push thành công | — | `APNSSent` (→ checkin-ecs) |
+| 4 | `checkin-ecs` | Nhận APNS-sent event + UPDATE ACTION_SENT | `ACTION_SENT` | — |
+| 5 | iOS Device | Thực thi lệnh (apply action) | — | HTTP callback → `checkin-ecs` |
+| 6 | `checkin-ecs` | UPDATE device `current_policy_id` + `assigned_action_id=NULL` + INSERT milestones + UPDATE ACTION_COMPLETED | `ACTION_COMPLETED` | — |
 
 *Bảng 2.6: Ánh xạ command pipeline sang Choreography Saga participants*
 
@@ -184,7 +185,7 @@ action-trigger-dlq
 | Trạng thái | Owner | Mô tả | Chuyển tiếp sang |
 |-----------|-------|-------|-----------------|
 | **ACTION_PENDING** | `action-trigger` Lambda | Action khởi tạo trong RDS, message enqueued tới ios-process-action | ACTION_SENT, ACTION_FAILED |
-| **ACTION_SENT** | `ios-process-action` Lambda | APNS push gửi thành công, chờ device apply | ACTION_COMPLETED, ACTION_FAILED |
+| **ACTION_SENT** | `checkin-ecs` | Nhận event từ ios-process-action — APNS gửi thành công, chờ device apply | ACTION_COMPLETED, ACTION_FAILED |
 | **ACTION_COMPLETED** | `checkin-ecs` | Device đã apply action, callback received | *(terminal)* |
 | **ACTION_FAILED** | Bất kỳ service | Lỗi ở bất kỳ bước — APNS error, timeout, device error | *(terminal)* |
 
@@ -196,7 +197,7 @@ action-trigger-dlq
 stateDiagram-v2
     [*] --> ACTION_PENDING: action-trigger\nINSERT action_executions
 
-    ACTION_PENDING --> ACTION_SENT: ios-process-action\ngửi APNS thành công
+    ACTION_PENDING --> ACTION_SENT: checkin-ecs nhận event\nAPNS gửi thành công
     ACTION_PENDING --> ACTION_FAILED: ios-process-action\nAPNS error (BadToken, v.v.)
 
     ACTION_SENT --> ACTION_COMPLETED: checkin-ecs\nnhận device callback
@@ -217,7 +218,6 @@ sequenceDiagram
     participant User as Người Dùng
     participant API as AppSync (GraphQL)
     participant AR as action-resolver Lambda
-    participant ATSQS as action-trigger-sqs
     participant AT as action-trigger Lambda
     participant RDS as RDS PostgreSQL
     participant SNS as device-event-sns
@@ -226,50 +226,61 @@ sequenceDiagram
     participant Device as iOS Device
     participant ECS as checkin-ecs (Fargate)
 
-    User->>API: mutation lockDevice(deviceId)
-    API->>AR: resolve(action="lock", deviceId)
-    AR->>AR: validate input
-    AR->>ATSQS: enqueue({commandId, deviceId, action})
-    AR-->>API: return commandId (async)
+    User->>API: mutation executeAction(deviceId, actionId)
+    API->>AR: resolve(deviceId, actionId)
 
-    Note over ATSQS,ECS: Choreography Saga Begins
+    Note over AR: Step 1: Validate
+    AR->>RDS: SELECT device, action
+    AR->>AR: Check: assigned_action_id IS NULL?
+    AR->>AR: Check: action.from_state_id == device.state_id?
+    AR->>AT: enqueue({deviceId, actionId})
+    AR-->>API: return executionId (async)
 
-    ATSQS->>AT: trigger Lambda
-    AT->>RDS: INSERT action_executions(state=ACTION_PENDING)
-    AT->>RDS: UPDATE devices SET assigned_action_id=...
+    Note over AT,ECS: Choreography Saga Begins
+
+    Note over AT: Step 2: Create execution
+    AT->>RDS: INSERT action_executions(status=ACTION_PENDING)
+    AT->>RDS: UPDATE devices SET assigned_action_id
     AT->>SNS: publish CommandCreated{execId, deviceId}
 
+    Note over IPA: Step 3: Send APNS
     SNS->>IPA: trigger Lambda (via ios-process-action-sqs)
-    IPA->>APNS: POST /3/device/{token} payload={execId, action}
+    IPA->>APNS: POST /3/device/{token} payload={action_type_id}
     APNS-->>IPA: 200 OK
-    IPA->>RDS: UPDATE action_executions SET state=ACTION_SENT
+    IPA->>ECS: publish event APNSSent{execId}
 
-    Note over Device: Device nhận APNS push, apply action
+    Note over ECS: Step 4: Mark APNS sent
+    ECS->>RDS: UPDATE action_executions SET status=ACTION_SENT
+
+    Note over Device: Step 5: Device applies action
     Device->>ECS: POST /checkin {execId, status=completed}
     activate ECS
 
+    Note over ECS: Step 6: Complete transition
     alt Action applied thành công
-        ECS->>RDS: UPDATE action_executions SET state=ACTION_COMPLETED
-        ECS->>RDS: UPDATE devices SET assigned_action_id=NULL
+        ECS->>RDS: SELECT action.apply_policy_id FROM device.assigned_action_id
+        ECS->>RDS: UPDATE devices SET current_policy_id=policy.id, assigned_action_id=NULL
+        ECS->>RDS: INSERT milestones (device history)
+        ECS->>RDS: UPDATE action_executions SET status=ACTION_COMPLETED
         Note over RDS: ✓ Saga hoàn thành
     else Device báo lỗi
-        ECS->>RDS: UPDATE action_executions SET state=ACTION_FAILED,\next_fields.failed_reason=device_error
-        Note over RDS: ✗ Compensating — ACTION_FAILED
+        ECS->>RDS: UPDATE action_executions SET status=ACTION_FAILED,\next_fields.failed_reason=device_error
+        Note over RDS: ✗ Compensating — device state giữ nguyên
     end
     deactivate ECS
 
     opt APNS failure (BadToken, v.v.)
-        IPA->>RDS: UPDATE action_executions SET state=ACTION_FAILED,\next_fields.failed_reason=apns_error
-        Note over RDS: ✗ Compensating — ACTION_FAILED
+        IPA->>RDS: UPDATE action_executions SET status=ACTION_FAILED,\next_fields.failed_reason=apns_error
+        Note over RDS: ✗ Compensating — device state giữ nguyên
     end
 
     opt Timeout — không nhận callback
         Note over ECS: DLQ / timeout handler
-        ECS->>RDS: UPDATE action_executions SET state=ACTION_FAILED,\next_fields.failed_reason=device_timeout WHERE state=ACTION_SENT
-        Note over RDS: ✗ Compensating — ACTION_FAILED
+        ECS->>RDS: UPDATE action_executions SET status=ACTION_FAILED,\next_fields.failed_reason=device_timeout WHERE status=ACTION_SENT
+        Note over RDS: ✗ Compensating — device state giữ nguyên
     end
 
-    Note over ATSQS,ECS: Choreography Saga Ends
+    Note over AT,ECS: Choreography Saga Ends
 ```
 
 *Hình 2.3: Sequence diagram Choreography Saga flow trong Fluxion*
