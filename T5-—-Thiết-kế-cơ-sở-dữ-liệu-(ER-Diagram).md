@@ -21,12 +21,9 @@ erDiagram
     devices ||--|| device_tokens : "device_id"
     devices ||--o{ action_executions : "device_id"
     devices ||--o{ milestones : "device_id"
-    devices ||--o{ device_profiles : "device_id"
     actions ||--o{ devices : "assigned_action_id"
     actions ||--o{ milestones : "assigned_action_id"
     actions ||--o{ action_executions : "action_id"
-
-    profiles ||--o{ device_profiles : "profile_id"
 
     users ||--o{ chat_sessions : "user_id"
     chat_sessions ||--o{ chat_messages : "session_id"
@@ -120,21 +117,6 @@ erDiagram
         smallint policy_id FK
         timestamptz created_at
         jsonb ext_fields
-    }
-
-    profiles {
-        uuid id PK
-        varchar name
-        varchar profile_type
-        jsonb payload
-        timestamptz created_at
-        timestamptz updated_at
-    }
-
-    device_profiles {
-        uuid device_id FK
-        uuid profile_id FK
-        timestamptz assigned_at
     }
 
     users {
@@ -257,27 +239,7 @@ CREATE TABLE action_executions (
 
 **`command_uuid`**: unique ID gửi tới device trong MDM command. Device trả result kèm `CommandUUID` → OEM match và publish event → BE `checkin-handler` tìm `action_executions` by `command_uuid`.
 
-### 3.23.6 profiles & device_profiles
-
-```sql
-CREATE TABLE profiles (
-    id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    name            VARCHAR(200) NOT NULL,
-    profile_type    VARCHAR(50) NOT NULL,    -- wifi, vpn, restriction, passcode
-    payload         JSONB NOT NULL,          -- MDM profile payload
-    created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
-
-CREATE TABLE device_profiles (
-    device_id       UUID NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
-    profile_id      UUID NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
-    assigned_at     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    PRIMARY KEY (device_id, profile_id)
-);
-```
-
-### 3.23.7 users
+### 3.23.6 users
 
 ```sql
 CREATE TABLE users (
@@ -292,7 +254,7 @@ CREATE TABLE users (
 );
 ```
 
-### 3.23.8 chat_sessions & chat_messages
+### 3.23.7 chat_sessions & chat_messages
 
 ```sql
 CREATE TABLE chat_sessions (
@@ -338,9 +300,6 @@ CREATE INDEX idx_ae_active ON action_executions(status) WHERE status NOT IN ('AC
 CREATE INDEX idx_milestones_device_id ON milestones(device_id);
 CREATE INDEX idx_milestones_created_at ON milestones(created_at);
 
--- device_profiles
-CREATE INDEX idx_dp_device_id ON device_profiles(device_id);
-
 -- chat
 CREATE INDEX idx_chat_sessions_user_id ON chat_sessions(user_id);
 CREATE INDEX idx_chat_messages_session ON chat_messages(session_id, created_at);
@@ -361,8 +320,6 @@ CREATE INDEX idx_chat_messages_session ON chat_messages(session_id, created_at);
 | `device_tokens` | Core | Apple MDM protocol tokens | Slow |
 | `action_executions` | Transactional | — | Medium |
 | `milestones` | History | — | Medium |
-| `profiles` | Config | — | Rare |
-| `device_profiles` | Junction | — | Slow |
 | `users` | Core | — | Rare |
 | `chat_sessions` | Transactional | — | Slow |
 | `chat_messages` | Transactional | — | Medium |
