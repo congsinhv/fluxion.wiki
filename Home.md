@@ -29,5 +29,7 @@ Tài liệu nghiên cứu và phân tích cho dự án Fluxion — Hệ thống 
 - [[T4 — Phân tích yêu cầu hệ thống]] — FR (5 nhóm, 30 yêu cầu), NFR (6 nhóm, 20 chỉ số), actions table
 - [[T4 — Thiết kế kiến trúc tổng thể]] — Component diagram, deployment diagram, data flows
 - [[T4 — Use Case Diagram]] — 20 use cases, 4 actors, access matrix
-- [[T5 — Thiết kế DeviceFSM]] — State diagram, 8 transitions, guards, DB-driven implementation
+- [[T5 — Thiết kế DeviceFSM]] — State diagram, 12 actions, guards, implicit DB-driven FSM (state/policy/action)
+- [[T5 — Thiết kế Command Pipeline (Sequence Diagram)]] — Happy/failure/bulk paths, SQS config, enrollment flow
+- [[T5 — Thiết kế cơ sở dữ liệu (ER Diagram)]] — 12 tables, ER diagram, indexes, migration SQL
 - [[T5 — Thiết kế module NLP Chatbot]] — 3 conversation flows, 5 tools, system prompt, Lambda architecture
