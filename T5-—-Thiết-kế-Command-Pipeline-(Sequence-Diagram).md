@@ -7,23 +7,19 @@
 
 ## 3.26 Overview
 
-Command Pipeline là chuỗi xử lý lệnh phân tán theo **Choreography Saga** pattern. Mỗi service chỉ biết phần việc của mình, giao tiếp qua SNS/SQS events.
+Command Pipeline xử lý lệnh phân tán theo **Choreography Saga** pattern, chia thành **3 layers**: BE (business logic + DB), OEM (Apple MDM protocol), Event (SNS/SQS glue).
+
+**Nguyên tắc:** BE chỉ biết DB. OEM chỉ biết 3rd party (APNS + device). Giao tiếp qua events.
 
 **Pipeline participants:**
 
-| Component | Type | Vai trò |
-|-----------|------|---------|
-| `action-resolver` | Lambda (AppSync resolver) | Validate action + enqueue |
-| `action-trigger` | Lambda (SQS consumer) | Create execution record, assign to device |
-| `ios-process-action` | Lambda (SQS consumer) | Send APNS command |
-| `checkin-ecs` | ECS Fargate (long-running) | Receive events + device callbacks, update state |
-
-**Event flow:**
-```
-AppSync → action-resolver → action-trigger-sqs → action-trigger
-    → device-event-sns → ios-process-action-sqs → ios-process-action
-        → APNS → Device → checkin-ecs (callback)
-```
+| Layer | Component | Type | Vai trò |
+|-------|-----------|------|---------|
+| BE | `action-resolver` | Lambda (AppSync) | Validate + enqueue |
+| BE | `action-trigger` | Lambda (SQS) | Create execution record, publish command |
+| BE | `checkin-handler` | Lambda (SQS) | Process device events → update DB |
+| OEM | `apns-sender` | Lambda (SQS) | Cache command + send APNS silent push |
+| OEM | `mdm-handler` | Lambda (API GW) | MDM protocol: serve command, receive result |
 
 ---
 
@@ -33,66 +29,67 @@ AppSync → action-resolver → action-trigger-sqs → action-trigger
 sequenceDiagram
     participant User as Admin/Operator
     participant API as AppSync
-    participant AR as action-resolver
-    participant ATSQS as action-trigger-sqs
-    participant AT as action-trigger
+    participant AR as action-resolver λ
+    participant SQS1 as action-trigger-sqs
+    participant AT as action-trigger λ
     participant RDS as RDS PostgreSQL
-    participant SNS as device-event-sns
-    participant IPASQS as ios-process-action-sqs
-    participant IPA as ios-process-action
-    participant APNS as APNS
+    participant SNS1 as command-sns
+    participant SQS2 as apns-sender-sqs
+    participant APNS_L as apns-sender λ
+    participant CACHE as Command Cache
+    participant APNS as Apple APNS
     participant Device as iOS Device
-    participant ECS as checkin-ecs
-
-    User->>API: mutation executeAction(deviceId, actionId)
-    API->>AR: resolve
+    participant APIGW as API Gateway mTLS
+    participant MDM as mdm-handler λ
+    participant SNS2 as checkin-sns
+    participant SQS3 as checkin-handler-sqs
+    participant CK as checkin-handler λ
 
     rect rgb(240, 248, 255)
-        Note over AR: Step 1 — Validate
-        AR->>RDS: SELECT device, action
-        AR->>AR: Guard: assigned_action_id IS NULL?
-        AR->>AR: Guard: action.from_state_id == device.state_id?
-        AR->>ATSQS: enqueue {deviceId, actionId}
-        AR-->>API: return { executionId, status: "PENDING" }
-    end
+        Note over AR,AT: BE Layer — Step 1-2
+        User->>API: mutation executeAction(deviceId, actionId)
+        API->>AR: resolve
+        AR->>RDS: SELECT device, action (validate)
+        AR->>SQS1: enqueue {deviceId, actionId}
+        AR-->>API: return { executionId, status: PENDING }
 
-    rect rgb(240, 255, 240)
-        Note over AT: Step 2 — Create Execution
-        ATSQS->>AT: trigger
-        AT->>RDS: INSERT action_executions (status=ACTION_PENDING)
+        SQS1->>AT: trigger
+        AT->>RDS: INSERT action_executions (ACTION_PENDING, command_uuid)
         AT->>RDS: UPDATE devices SET assigned_action_id
-        AT->>SNS: publish CommandCreated {execId, deviceId, action_type_id}
+        AT->>SNS1: publish {command_uuid, device_udid, push_token, push_magic, request_type, payload}
     end
 
     rect rgb(255, 248, 240)
-        Note over IPA: Step 3 — Send APNS
-        SNS->>IPASQS: fan-out
-        IPASQS->>IPA: trigger
-        IPA->>APNS: POST /3/device/{token} {action_type_id, execId}
-        APNS-->>IPA: 200 OK (accepted)
-        IPA->>SNS: publish APNSSent {execId}
+        Note over APNS_L,MDM: OEM Layer — Step 3-5
+        SNS1->>SQS2: fan-out
+        SQS2->>APNS_L: trigger
+        APNS_L->>CACHE: PUT command (key=device_udid)
+        APNS_L->>APNS: silent push {"mdm":"PushMagic"}
+        APNS-->>Device: wake up
+
+        Device->>APIGW: PUT /mdm (Status=Idle, UDID)
+        APIGW->>MDM: trigger (mTLS verified)
+        MDM->>CACHE: GET command (key=device_udid)
+        MDM-->>Device: 200 {CommandUUID, Command: DeviceLock}
+        MDM->>CACHE: DELETE command
+
+        Device->>Device: execute DeviceLock
+
+        Device->>APIGW: PUT /mdm (Status=Acknowledged, CommandUUID)
+        APIGW->>MDM: trigger
+        MDM->>SNS2: publish {event: ACTION_COMPLETED, command_uuid, udid}
+        MDM-->>Device: 200 (empty body)
     end
 
-    rect rgb(248, 240, 255)
-        Note over ECS: Step 4 — Mark Sent
-        SNS->>ECS: receive APNSSent event
-        ECS->>RDS: UPDATE action_executions SET status=ACTION_SENT
-    end
-
-    rect rgb(240, 255, 248)
-        Note over Device: Step 5 — Device Applies
-        APNS->>Device: push notification
-        Device->>Device: apply action (e.g. DeviceLock)
-        Device->>ECS: POST /checkin {execId, status: "completed"}
-    end
-
-    rect rgb(255, 255, 240)
-        Note over ECS: Step 6 — Complete Transition
-        ECS->>RDS: SELECT action.apply_policy_id via device.assigned_action_id
-        ECS->>RDS: UPDATE devices SET current_policy_id=policy.id, assigned_action_id=NULL
-        ECS->>RDS: INSERT milestones
-        ECS->>RDS: UPDATE action_executions SET status=ACTION_COMPLETED
-        ECS-->>API: AppSync subscription: deviceStateChanged
+    rect rgb(240, 255, 240)
+        Note over CK: BE Layer — Step 6
+        SNS2->>SQS3: fan-out
+        SQS3->>CK: trigger
+        CK->>RDS: SELECT action_executions WHERE command_uuid=...
+        CK->>RDS: UPDATE action_executions SET status=ACTION_COMPLETED
+        CK->>RDS: UPDATE devices SET current_policy_id, assigned_action_id=NULL
+        CK->>RDS: INSERT milestones
+        CK->>API: AppSync subscription: deviceStateChanged
     end
 
     API-->>User: subscription update: device locked ✓
@@ -102,122 +99,85 @@ sequenceDiagram
 
 ## 3.28 Failure Path — Device Timeout
 
-Khi device không phản hồi callback sau khoảng thời gian timeout:
-
 ```mermaid
 sequenceDiagram
-    participant AT as action-trigger
-    participant RDS as RDS PostgreSQL
-    participant SNS as device-event-sns
-    participant IPA as ios-process-action
-    participant APNS as APNS
+    participant APNS_L as apns-sender λ
+    participant CACHE as Command Cache
+    participant APNS as Apple APNS
     participant Device as iOS Device
-    participant ECS as checkin-ecs
-    participant TH as timeout-handler
+    participant TH as timeout-handler λ
+    participant RDS as RDS PostgreSQL
 
-    Note over AT: Steps 1-2: normal (ACTION_PENDING)
-    AT->>RDS: INSERT action_executions (ACTION_PENDING)
-    AT->>SNS: publish CommandCreated
+    APNS_L->>CACHE: PUT command (TTL=60s)
+    APNS_L->>APNS: silent push
+    APNS-->>Device: wake up (device OFFLINE)
 
-    Note over IPA: Step 3: APNS sent OK
-    IPA->>APNS: POST /3/device/{token}
-    APNS-->>IPA: 200 OK
-    IPA->>SNS: publish APNSSent
+    Note over CACHE: TTL expires → command auto-deleted
+    Note over TH: EventBridge scheduled rule (every 30s)
 
-    Note over ECS: Step 4: mark sent
-    ECS->>RDS: UPDATE status=ACTION_SENT
-
-    Note over Device: Step 5: Device OFFLINE — no callback
-    APNS->>Device: push (device offline, queued by APNS)
-
-    Note over TH: Step 6: Timeout detected
-    Note right of TH: SQS visibility timeout<br/>hoặc scheduled check
-    TH->>RDS: SELECT action_executions WHERE status='ACTION_SENT' AND updated_at < NOW() - INTERVAL '30s'
+    TH->>RDS: SELECT action_executions WHERE status='ACTION_PENDING' AND created_at < NOW() - INTERVAL '60s'
     TH->>RDS: UPDATE action_executions SET status='ACTION_FAILED', ext_fields.failed_reason='device_timeout'
     TH->>RDS: UPDATE devices SET assigned_action_id=NULL
 
-    Note over RDS: Device state giữ nguyên<br/>assigned_action_id cleared → device not busy
+    Note over RDS: Device state giữ nguyên — chỉ clear assigned_action_id
 ```
 
 **Timeout strategy:**
-- `action_executions` ở `ACTION_SENT` quá 30 giây → timeout
-- `timeout-handler` chạy periodic (CloudWatch Events / EventBridge rule)
-- Device state **không đổi** — chỉ clear `assigned_action_id` để unblock device
+- Command cache có **TTL** (auto-expire) → OEM tự cleanup
+- BE `timeout-handler` Lambda chạy periodic → mark stale `ACTION_PENDING` as `ACTION_FAILED`
 
 ---
 
 ## 3.29 Failure Path — APNS Error
 
-Khi APNS reject push (BadDeviceToken, Unregistered, etc.):
-
 ```mermaid
 sequenceDiagram
-    participant AT as action-trigger
+    participant APNS_L as apns-sender λ
+    participant APNS as Apple APNS
+    participant SNS2 as checkin-sns
+    participant CK as checkin-handler λ
     participant RDS as RDS PostgreSQL
-    participant SNS as device-event-sns
-    participant IPA as ios-process-action
-    participant APNS as APNS
 
-    Note over AT: Steps 1-2: normal
-    AT->>RDS: INSERT action_executions (ACTION_PENDING)
-    AT->>SNS: publish CommandCreated
+    APNS_L->>APNS: silent push
+    APNS-->>APNS_L: 400 BadDeviceToken
 
-    Note over IPA: Step 3: APNS error
-    IPA->>APNS: POST /3/device/{token}
-    APNS-->>IPA: 400 BadDeviceToken
-
-    IPA->>RDS: UPDATE action_executions SET status='ACTION_FAILED', ext_fields='{"failed_reason":"apns_bad_token"}'
-    IPA->>RDS: UPDATE devices SET assigned_action_id=NULL
-
-    Note over RDS: Device state giữ nguyên<br/>Token cần refresh khi device checkin lại
+    APNS_L->>SNS2: publish {event: ACTION_FAILED, command_uuid, reason: apns_bad_token}
+    SNS2->>CK: via SQS
+    CK->>RDS: UPDATE action_executions SET status='ACTION_FAILED'
+    CK->>RDS: UPDATE devices SET assigned_action_id=NULL
 ```
 
-**APNS error codes xử lý:**
-
-| APNS Status | Meaning | Fluxion Action |
-|-------------|---------|----------------|
-| 200 | Success | Proceed → ACTION_SENT |
-| 400 | Bad request | ACTION_FAILED, log error |
-| 403 | Certificate error | ACTION_FAILED, alert ops |
-| 410 | Unregistered | ACTION_FAILED, mark token invalid |
-| 429 | Too many requests | Re-enqueue to SQS (retry) |
-| 500/503 | APNS server error | Re-enqueue to SQS (retry) |
+| APNS Status | Fluxion Action |
+|---|---|
+| 200 | Proceed (cache command, wait for device) |
+| 400 | ACTION_FAILED, log error |
+| 410 | ACTION_FAILED, mark token invalid |
+| 429, 500, 503 | Re-enqueue to SQS (retry) |
 
 ---
 
-## 3.30 Failure Path — DLQ (Dead Letter Queue)
-
-Khi Lambda xử lý thất bại liên tục:
+## 3.30 Failure Path — DLQ
 
 ```mermaid
 sequenceDiagram
     participant SQS as action-trigger-sqs
-    participant AT as action-trigger
-    participant DLQ as action-trigger-dlq
-    participant DH as dlq-handler Lambda
+    participant AT as action-trigger λ
+    participant DLQ as DLQ
+    participant DH as dlq-handler λ
     participant RDS as RDS PostgreSQL
 
-    SQS->>AT: attempt 1
-    AT--xAT: exception (DB connection error)
-    Note over SQS: message returns to queue
+    SQS->>AT: attempt 1 (exception)
+    SQS->>AT: attempt 2 (exception)
+    SQS->>AT: attempt 3 (exception)
+    SQS->>DLQ: maxReceiveCount=3 reached
 
-    SQS->>AT: attempt 2
-    AT--xAT: exception (DB connection error)
-
-    SQS->>AT: attempt 3
-    AT--xAT: exception (DB connection error)
-    Note over SQS: maxReceiveCount=3 reached
-
-    SQS->>DLQ: move to Dead Letter Queue
-    DLQ->>DH: trigger dlq-handler
-
-    alt Recoverable error
-        DH->>DH: classify error
-        DH->>SQS: re-enqueue with delay (exponential backoff)
-    else Non-recoverable error
+    DLQ->>DH: trigger
+    alt Recoverable
+        DH->>SQS: re-enqueue with delay
+    else Non-recoverable
         DH->>RDS: UPDATE action_executions SET status='ACTION_FAILED'
         DH->>RDS: UPDATE devices SET assigned_action_id=NULL
-        Note over DH: Alert ops team via CloudWatch Alarm
+        Note over DH: CloudWatch Alarm → alert ops
     end
 ```
 
@@ -225,156 +185,108 @@ sequenceDiagram
 
 ## 3.31 Bulk Command Flow
 
-Admin gửi lệnh cho N devices cùng lúc (FR2.6):
-
 ```mermaid
 sequenceDiagram
     participant User as Admin
     participant API as AppSync
-    participant AR as action-resolver
-    participant ATSQS as action-trigger-sqs
-    participant AT as action-trigger
+    participant AR as action-resolver λ
+    participant SQS1 as action-trigger-sqs
     participant RDS as RDS PostgreSQL
-    participant SNS as device-event-sns
 
     User->>API: mutation executeBulkAction(deviceIds[], actionId)
     API->>AR: resolve
 
-    Note over AR: Validate mỗi device
-    loop for each deviceId in deviceIds[]
-        AR->>RDS: SELECT device WHERE id=deviceId
-        AR->>AR: Guard checks (busy? valid transition?)
+    loop for each deviceId
+        AR->>RDS: SELECT device (validate busy + transition)
         alt Valid
-            AR->>ATSQS: enqueue {deviceId, actionId}
+            AR->>SQS1: enqueue {deviceId, actionId}
         else Invalid
-            AR->>AR: collect error {deviceId, reason}
+            AR->>AR: collect error
         end
     end
-    AR-->>API: return { valid: [...executionIds], failed: [...errors] }
+    AR-->>API: { valid: [...executionIds], failed: [...errors] }
 
-    Note over AT: Mỗi SQS message xử lý độc lập
-    loop for each message in SQS
-        ATSQS->>AT: trigger
-        AT->>RDS: INSERT action_executions (ACTION_PENDING)
-        AT->>RDS: UPDATE devices SET assigned_action_id
-        AT->>SNS: publish CommandCreated
-    end
-
-    Note over SNS: Fan-out → ios-process-action<br/>Mỗi device nhận APNS riêng
+    Note over SQS1: Mỗi message → independent pipeline<br/>Song song, không có bulk transaction
 ```
-
-**Bulk design:**
-- action-resolver validate **synchronously** (loop), reject invalid devices ngay
-- Mỗi valid device → 1 SQS message → pipeline xử lý **song song, độc lập**
-- Không có "bulk transaction" — mỗi device là 1 saga riêng
-- Response trả ngay danh sách valid/failed, không chờ pipeline hoàn thành
 
 ---
 
 ## 3.32 SQS Configuration
 
-### Queue Definitions
-
 | Queue | Consumer | Visibility Timeout | DLQ | maxReceiveCount |
 |-------|----------|-------------------|-----|-----------------|
-| `action-trigger-sqs` | action-trigger Lambda | 30s | `action-trigger-dlq` | 3 |
-| `ios-process-action-sqs` | ios-process-action Lambda | 30s | `ios-process-action-dlq` | 3 |
-| `action-trigger-dlq` | dlq-handler Lambda | 60s | — | — |
-| `ios-process-action-dlq` | dlq-handler Lambda | 60s | — | — |
+| `action-trigger-sqs` | action-trigger λ | 30s | `action-trigger-dlq` | 3 |
+| `apns-sender-sqs` | apns-sender λ | 30s | `apns-sender-dlq` | 3 |
+| `checkin-handler-sqs` | checkin-handler λ | 30s | — | — |
 
-### SNS Topic
+| SNS Topic | Subscribers |
+|-----------|------------|
+| `command-sns` | `apns-sender-sqs` |
+| `checkin-sns` | `checkin-handler-sqs` |
 
-| Topic | Subscribers | Filter |
-|-------|------------|--------|
-| `device-event-sns` | `ios-process-action-sqs`, `checkin-ecs` | Message attribute: `event_type` |
-
-### Message Format
+### Command Message (BE → OEM)
 
 ```json
 {
-  "event_type": "CommandCreated",
-  "exec_id": "uuid",
-  "device_id": "uuid",
-  "action_id": "uuid",
-  "action_type_id": 5,
-  "timestamp": "2026-04-21T10:00:00Z"
+  "command_uuid": "uuid",
+  "device_udid": "...",
+  "push_token": "base64...",
+  "push_magic": "...",
+  "request_type": "DeviceLock",
+  "command_payload": { "Message": "...", "PhoneNumber": "..." }
 }
 ```
 
-### Retry Strategy
+### Checkin Event (OEM → BE)
 
-```
-Attempt 1: immediate
-Attempt 2: after visibility timeout (30s)
-Attempt 3: after visibility timeout (30s)
-→ DLQ after 3 failures
-→ dlq-handler: classify → retry with backoff OR mark failed
+```json
+{
+  "event_type": "ACTION_COMPLETED | ACTION_FAILED | DEVICE_TOKEN_UPDATE | DEVICE_RELEASED",
+  "command_uuid": "uuid",
+  "udid": "...",
+  "payload": {}
+}
 ```
 
 ---
 
-## 3.33 Command Type → Handler Mapping
+## 3.33 Command Type → MDM Mapping
 
-| action_type_id | Action Name | APNS Command | MDM Protocol |
-|----------------|-------------|--------------|-------------|
-| 1 | Upload | — | — (DB only) |
-| 2 | Register | — | — (DB only) |
-| 3 | Checkin | — | — (enrollment) |
-| 4 | Activate | — | — (enrollment complete) |
-| 5 | Lock | `DeviceLock` | MDM protocol command |
-| 6 | Unlock | `ClearPasscode` | MDM protocol command |
-| 7 | Send Message | Push Notification | APNS payload |
-| 8 | Lock Message | `DeviceLock` + Message | MDM protocol command + message |
-| 9 | Release | `RemoveProfile` | MDM unenroll |
-| 10 | Deregister | — | DB only (return to Idle) |
-
-**Lưu ý:**
-- action_type_id 1–4, 10: **không gửi APNS** — chỉ DB operations (enrollment flow, deregister)
-- action_type_id 5–9: **gửi APNS** — đi qua full pipeline (ios-process-action → APNS → device callback)
-- `Lock Message` (8): dùng cùng APNS `DeviceLock` command nhưng kèm message text trong payload
+| action_type_id | Action | MDM Command | Pipeline |
+|---|---|---|---|
+| 1 | Upload | — | DB only |
+| 2 | Register | — | DB only |
+| 3 | Checkin | — | Enrollment (device → OEM direct) |
+| 4 | Activate | — | Enrollment complete |
+| 5 | Lock | `DeviceLock` | Full pipeline (APNS → device → result) |
+| 6 | Unlock | `ClearPasscode` | Full pipeline |
+| 7 | Send Message | APNS push notification | APNS only (no MDM command) |
+| 8 | Lock Message | `DeviceLock` + Message | Full pipeline |
+| 9 | Release | `RemoveProfile` | Full pipeline |
+| 10 | Deregister | — | DB only |
 
 ---
 
-## 3.34 Enrollment Flow (Non-Command Pipeline)
+## 3.34 Apple MDM Protocol Reference
 
-Enrollment không đi qua command pipeline (không có APNS command). Thay vào đó, enrollment là quá trình giữa device và checkin-ecs:
+### Command Delivery (OEM mdm-handler)
 
-```mermaid
-sequenceDiagram
-    participant ABM as Apple Business Manager
-    participant Device as iOS Device
-    participant ECS as checkin-ecs
-    participant RDS as RDS PostgreSQL
-    participant API as AppSync
-
-    Note over ABM: Device assigned to Fluxion MDM server
-
-    ABM->>Device: DEP profile (auto-enrollment)
-    Device->>ECS: POST /checkin (enrollment request)
-
-    ECS->>RDS: SELECT device WHERE udid=...
-    alt Device exists (Idle/Registered)
-        ECS->>RDS: UPDATE devices SET current_policy_id=Enrolled, state_id=3
-        ECS->>RDS: INSERT milestones
-    else Device not found
-        ECS->>RDS: INSERT devices (state=Idle)
-        ECS->>RDS: UPDATE devices SET current_policy_id=Enrolled, state_id=3
-        ECS->>RDS: INSERT milestones
-    end
-
-    ECS-->>Device: MDM enrollment payload (SCEP cert, config)
-    Device->>Device: install MDM profile + certificate
-
-    Device->>ECS: POST /checkin (enrollment complete)
-    ECS->>RDS: UPDATE devices SET current_policy_id=Active, state_id=4
-    ECS->>RDS: INSERT milestones
-    ECS-->>API: subscription: deviceStateChanged
-
-    API-->>ABM: Dashboard shows device Active ✓
+```
+1. Server → APNS:     {"mdm":"PushMagic"}          ← silent push (wake device)
+2. Device → Server:   PUT /mdm  Status=Idle         ← device polls for command
+3. Server → Device:   200 OK {CommandUUID, Command}  ← serve command from cache
+4. Device executes command
+5. Device → Server:   PUT /mdm  Status=Acknowledged  ← device sends result
+6. Server → Device:   200 OK (empty body)            ← close connection
 ```
 
-**Enrollment steps:**
-1. Apple Business Manager assigns device to Fluxion MDM server URL
-2. Device auto-enrolls via DEP (zero-touch)
-3. checkin-ecs xử lý enrollment trực tiếp — không qua command pipeline
-4. Device transitions: Idle → Registered → Enrolled → Active (hoặc fast-path Idle → Active)
+### Checkin Events
+
+| MDM Event | Fluxion Event | Data |
+|---|---|---|
+| TokenUpdate check-in | `DEVICE_TOKEN_UPDATE` | push_token, push_magic, unlock_token, topic |
+| CheckOut check-in | `DEVICE_RELEASED` | udid |
+| Status=Acknowledged | `ACTION_COMPLETED` | command_uuid, udid |
+| Status=Error | `ACTION_FAILED` | command_uuid, udid, error_chain |
+
+> **Source:** [Apple Device Management Documentation](https://developer.apple.com/documentation/devicemanagement)

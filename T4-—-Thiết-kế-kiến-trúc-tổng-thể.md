@@ -9,132 +9,144 @@
 
 ### 3.7.1 Tổng Quan Kiến Trúc
 
-Fluxion được thiết kế theo kiến trúc **event-driven serverless** trên AWS, gồm 5 lớp chính:
+Fluxion được thiết kế theo kiến trúc **100% serverless, event-driven** trên AWS, chia thành **3 lớp chính**: UI, BE (Backend), OEM (Original Equipment Manufacturer — 3rd party integration).
 
 ```mermaid
 graph TB
-    subgraph "Client Layer"
+    subgraph "UI Layer"
         FE[React + Tailwind Dashboard]
         CHAT[Chat UI Component]
     end
 
-    subgraph "API Layer"
-        APPSYNC[AWS AppSync<br/>GraphQL API]
+    subgraph "BE Layer"
+        APPSYNC[AWS AppSync<br/>Unified GraphQL API]
         COGNITO[AWS Cognito<br/>Authentication]
-    end
 
-    subgraph "Compute Layer — Lambda Resolvers"
-        DR[device-resolver]
-        UR[user-resolver]
-        PR[platform-resolver]
-        AR[action-resolver]
-        CH[chat-handler]
+        DR[device-resolver λ]
+        UR[user-resolver λ]
+        PR[platform-resolver λ]
+        AR[action-resolver λ]
+        AT[action-trigger λ]
+        CK[checkin-handler λ]
+        CH[chat-handler λ]
     end
 
     subgraph "Event Layer"
-        SNS[device-event-sns<br/>SNS Topic]
+        SNS_CMD[command-sns<br/>SNS Topic]
+        SNS_CHECKIN[checkin-sns<br/>SNS Topic]
         SQS_AT[action-trigger-sqs]
-        SQS_IOS[ios-process-action-sqs]
+        SQS_APNS[apns-sender-sqs]
+        SQS_CK[checkin-handler-sqs]
         DLQ[Dead Letter Queue]
     end
 
-    subgraph "Action Layer — Lambda Workers"
-        AT[action-trigger Lambda]
-        IPA[ios-process-action Lambda]
-    end
-
-    subgraph "Long-Running Services"
-        ECS[checkin-ecs<br/>ECS Fargate]
+    subgraph "OEM Layer"
+        APIGW[API Gateway<br/>mTLS — MDM endpoint]
+        MDM[mdm-handler λ]
+        APNS_L[apns-sender λ]
+        CACHE[(Redis / DynamoDB<br/>Command Cache)]
     end
 
     subgraph "Data Layer"
         RDS[(RDS PostgreSQL)]
         S3[(S3 Bucket)]
-        REDIS[(ElastiCache Redis)]
     end
 
     subgraph "External"
-        APNS[Apple Push<br/>Notification Service]
+        APNS[Apple APNS]
         LLM[LLM API<br/>GPT-4o mini]
         DEVICE[iOS Devices]
     end
 
-    FE -->|GraphQL| APPSYNC
-    CHAT -->|GraphQL mutation| APPSYNC
+    FE & CHAT -->|GraphQL| APPSYNC
     FE -->|Auth| COGNITO
     COGNITO -->|JWT| APPSYNC
 
     APPSYNC --> DR & UR & PR & AR & CH
 
-    AR -->|publish| SNS
-    SNS -->|fan-out| SQS_AT
-    SQS_AT -->|trigger| AT
-    AT -->|publish| SNS
-    SNS -->|fan-out| SQS_IOS
-    SQS_IOS -->|trigger| IPA
-    SQS_IOS -->|3 failures| DLQ
+    AR -->|enqueue| SQS_AT
+    SQS_AT --> AT
+    AT -->|publish| SNS_CMD
+    SNS_CMD --> SQS_APNS
+    SQS_APNS --> APNS_L
 
-    DR & UR & PR & AR & AT --> RDS
-    IPA -->|push| APNS
+    APNS_L -->|cache command| CACHE
+    APNS_L -->|silent push| APNS
     APNS -->|wake| DEVICE
-    DEVICE -->|callback| ECS
-    ECS --> RDS
-    ECS -->|publish state change| APPSYNC
 
+    DEVICE -->|PUT /mdm| APIGW
+    APIGW --> MDM
+    MDM -->|read command| CACHE
+    MDM -->|publish result| SNS_CHECKIN
+    SNS_CHECKIN --> SQS_CK
+    SQS_CK --> CK
+
+    DR & UR & PR & AR & AT & CK --> RDS
     CH -->|query/mutate| RDS
     CH -->|API call| LLM
 
+    CK -->|state change| APPSYNC
     APPSYNC -->|subscription push| FE
+
+    SQS_AT & SQS_APNS -->|3 failures| DLQ
 ```
 
-### 3.7.2 Mô Tả Các Lớp
+### 3.7.2 3-Layer Architecture
 
-#### Client Layer
+| Layer | Responsibility | DB Access | 3rd Party Access |
+|-------|---------------|-----------|-----------------|
+| **UI** | User interface | ❌ | ❌ |
+| **BE** | Business logic, DB CRUD | ✅ RDS | ❌ (trừ LLM cho chatbot) |
+| **OEM** | Apple MDM protocol | ❌ | ✅ APNS, MDM devices |
+
+**Nguyên tắc:** BE chỉ biết DB. OEM chỉ biết 3rd party. Giao tiếp giữa BE ↔ OEM qua SNS/SQS events.
+
+### 3.7.3 Mô Tả Các Component
+
+#### UI Layer
 | Component | Công nghệ | Vai trò |
 |-----------|----------|---------|
 | Dashboard | React 19 + Tailwind CSS | Giao diện quản lý: device list, detail, command status, stats |
 | Chat UI | React component | Giao diện chatbot NLP tích hợp trong dashboard |
 
-#### API Layer
-| Component | Dịch vụ AWS | Vai trò |
-|-----------|-----------|---------|
-| AppSync | AWS AppSync | **Unified GraphQL API**: queries, mutations, **subscriptions** (real-time) — bao gồm cả chatbot |
-| Cognito | AWS Cognito | Authentication (email/password), JWT token issuance, RBAC |
+#### BE Layer — Lambda Resolvers (AppSync)
+| Lambda | Vai trò |
+|--------|---------|
+| `device-resolver` | CRUD devices, query by state/ID |
+| `user-resolver` | CRUD users, role management |
+| `platform-resolver` | Platform-level queries (stats, aggregates) |
+| `action-resolver` | Validate action + enqueue to SQS |
+| `chat-handler` | Process chat → LLM → tool calls → response |
 
-#### Compute Layer — Lambda Resolvers
-| Lambda | Kết nối từ | Vai trò |
-|--------|----------|---------|
-| `device-resolver` | AppSync | CRUD devices, query by state/ID |
-| `user-resolver` | AppSync | CRUD users, role management |
-| `platform-resolver` | AppSync | Platform-level queries (stats, aggregates) |
-| `action-resolver` | AppSync | Validate + dispatch commands → SNS |
-| `chat-handler` | AppSync (mutation `sendChatMessage`) | Process chat → LLM → tool calls → response |
+#### BE Layer — Lambda Workers
+| Lambda | Trigger | Vai trò |
+|--------|---------|---------|
+| `action-trigger` | SQS | INSERT action_executions (ACTION_PENDING), UPDATE devices.assigned_action_id, publish command to SNS |
+| `checkin-handler` | SQS (from OEM) | Process device events → update DB (tokens, device info, action results) |
+
+#### OEM Layer
+| Component | Type | Vai trò |
+|-----------|------|---------|
+| API Gateway | HTTP API + mTLS | MDM endpoint — devices PUT /mdm với client cert |
+| `mdm-handler` | Lambda | Parse MDM plist, trả command từ cache, publish result event |
+| `apns-sender` | Lambda | Cache command + gửi APNS silent push `{"mdm":"PushMagic"}` |
+| Command Cache | Redis hoặc DynamoDB | Temporary command storage — OEM không query RDS |
 
 #### Event Layer
-| Component | Dịch vụ | Vai trò |
-|-----------|--------|---------|
-| `device-event-sns` | SNS Topic | Fan-out events tới multiple SQS subscribers |
-| `action-trigger-sqs` | SQS Queue | Buffer cho action-trigger Lambda |
-| `ios-process-action-sqs` | SQS Queue | Buffer cho ios-process-action Lambda |
-| Dead Letter Queue | SQS DLQ | Capture messages thất bại sau 3 retries |
-
-#### Action Layer — Lambda Workers
-| Lambda | Trigger | Vai trò |
-|--------|--------|---------|
-| `action-trigger` | SQS | INSERT action_execution (ACTION_PENDING) + publish SNS |
-| `ios-process-action` | SQS | Gửi APNS push tới iOS device |
-
-#### Long-Running Services
-| Service | Dịch vụ | Vai trò |
-|---------|--------|---------|
-| `checkin-ecs` | ECS Fargate | Nhận device callbacks, update FSM state, update action_execution status |
+| Component | Vai trò |
+|-----------|---------|
+| `command-sns` | Fan-out commands từ BE → OEM |
+| `checkin-sns` | Fan-out device events từ OEM → BE |
+| `action-trigger-sqs` | Buffer cho action-trigger Lambda |
+| `apns-sender-sqs` | Buffer cho apns-sender Lambda |
+| `checkin-handler-sqs` | Buffer cho checkin-handler Lambda |
+| DLQ | Capture messages thất bại sau 3 retries |
 
 #### Data Layer
 | Store | Dịch vụ | Dữ liệu |
 |-------|--------|---------|
-| PostgreSQL | RDS db.t3.micro | devices, users, action_executions, chat_sessions, chat_messages |
+| PostgreSQL | RDS db.t3.micro | devices, device_informations, device_tokens, users, action_executions, milestones, chat |
 | S3 | S3 Standard | Terraform state, static assets |
-| Redis | ElastiCache | Session cache, rate limiting (optional) |
 
 ---
 
@@ -142,21 +154,17 @@ graph TB
 
 ```mermaid
 graph TB
-    subgraph "AWS Region (us-east-1)"
-        subgraph "Public Subnet"
-            ALB[Application Load Balancer]
-            APPSYNC_SVC[AppSync Service<br/>Unified GraphQL API]
+    subgraph "AWS Region"
+        subgraph "Public"
+            CF[CloudFront CDN]
+            APPSYNC_SVC[AppSync Service]
             COGNITO_SVC[Cognito User Pool]
+            APIGW_SVC[API Gateway — mTLS<br/>MDM endpoint]
         end
 
-        subgraph "Private Subnet A"
-            LAMBDA_1[Lambda Functions<br/>device/user/platform/action resolvers]
-            LAMBDA_2[Lambda Workers<br/>action-trigger, ios-process-action]
-            LAMBDA_3[Lambda<br/>chat-handler]
-        end
-
-        subgraph "Private Subnet B"
-            ECS_SVC[ECS Fargate<br/>checkin-ecs]
+        subgraph "Private Subnet"
+            LAMBDA_BE[BE Lambdas<br/>resolvers + workers]
+            LAMBDA_OEM[OEM Lambdas<br/>mdm-handler, apns-sender]
             RDS_PRI[(RDS Primary<br/>db.t3.micro)]
         end
 
@@ -165,42 +173,45 @@ graph TB
             SQS_SVC[SQS Queues + DLQ]
         end
 
-        subgraph "Storage"
-            S3_SVC[S3 Buckets]
-            REDIS_SVC[ElastiCache Redis]
+        subgraph "Cache"
+            CACHE_SVC[ElastiCache Redis<br/>or DynamoDB]
         end
 
-        CF[CloudFront CDN] --> S3_STATIC[S3 Static<br/>React Build]
+        CF --> S3_STATIC[S3 Static<br/>React Build]
     end
 
     INTERNET((Internet)) --> CF
     INTERNET --> APPSYNC_SVC
-    IOS((iOS Devices)) --> ECS_SVC
-    IOS --> APNS_EXT((APNS))
-    LAMBDA_2 --> APNS_EXT
-    LAMBDA_3 --> LLM_EXT((GPT-4o mini API))
+    IOS((iOS Devices)) -->|mTLS| APIGW_SVC
+    APIGW_SVC --> LAMBDA_OEM
+    LAMBDA_OEM --> CACHE_SVC
+    LAMBDA_OEM --> APNS_EXT((Apple APNS))
+    LAMBDA_BE --> LLM_EXT((GPT-4o mini))
+    LAMBDA_BE --> RDS_PRI
 ```
 
 ### 3.8.1 Network Architecture
 
 | Zone | Components | Access |
 |------|-----------|--------|
-| **Public** | CloudFront, AppSync, Cognito | Internet-facing |
-| **Private Subnet A** | All Lambda functions | VPC internal; outbound NAT Gateway |
-| **Private Subnet B** | ECS Fargate, RDS | VPC internal only |
+| **Public** | CloudFront, AppSync, Cognito, API Gateway (mTLS) | Internet-facing |
+| **Private** | All Lambda functions, RDS | VPC internal; outbound NAT Gateway |
 | **Messaging** | SNS, SQS | AWS managed; VPC endpoint |
+| **Cache** | ElastiCache Redis / DynamoDB | VPC internal (Redis) or AWS managed (DynamoDB) |
 
 ### 3.8.2 Terraform Modules
 
-| Module | Resources | Mô tả |
-|--------|----------|-------|
-| `network` | VPC, subnets, NAT, security groups | Network foundation |
-| `database` | RDS PostgreSQL, subnet group | Data persistence |
-| `auth` | Cognito User Pool, App Client | Authentication |
-| `api` | AppSync API, all resolvers (incl. chat) | Unified API layer |
-| `compute` | Lambda functions, IAM roles | Business logic |
-| `messaging` | SNS topics, SQS queues, DLQ | Event pipeline |
-| `services` | ECS cluster, Fargate task, ALB | Long-running services |
+| Module | Resources |
+|--------|----------|
+| `network` | VPC, subnets, NAT, security groups |
+| `database` | RDS PostgreSQL, subnet group |
+| `auth` | Cognito User Pool, App Client |
+| `api` | AppSync API, all BE resolvers |
+| `compute-be` | BE Lambda functions, IAM roles |
+| `compute-oem` | OEM Lambda functions, IAM roles |
+| `messaging` | SNS topics, SQS queues, DLQ |
+| `mdm-endpoint` | API Gateway HTTP API, mTLS config, custom domain |
+| `cache` | ElastiCache Redis cluster / DynamoDB table |
 
 ---
 
@@ -209,44 +220,53 @@ graph TB
 ### 3.9.1 Command Flow (Lock Device)
 
 ```
-Admin → Dashboard → AppSync mutation lockDevice(id)
-  → action-resolver Lambda [validate JWT role + device state]
-    → publish SNS (device-event-sns)
-      → SQS (action-trigger-sqs)
-        → action-trigger Lambda [INSERT action_executions: ACTION_PENDING]
-          → publish SNS
-            → SQS (ios-process-action-sqs)
-              → ios-process-action Lambda [send APNS push]
-                → iOS Device [execute lock]
-                  → POST callback → checkin-ecs
-                    → UPDATE action_executions: ACTION_COMPLETED
-                    → UPDATE devices: state = locked
-                    → AppSync subscription → Dashboard real-time update
+Admin → Dashboard → AppSync mutation executeAction(deviceId, actionId)
+  → action-resolver λ [validate: busy? valid transition?]
+    → SQS (action-trigger-sqs)
+      → action-trigger λ [INSERT action_executions: ACTION_PENDING, UPDATE devices.assigned_action_id]
+        → SNS (command-sns) [command payload + device tokens]
+          → SQS (apns-sender-sqs)
+            → apns-sender λ [cache command + send APNS silent push]
+              → APNS → iOS Device [wake up]
+                → Device PUT /mdm (Idle) → API Gateway (mTLS) → mdm-handler λ
+                  → read command from cache → respond with DeviceLock command
+                    → Device executes DeviceLock
+                      → Device PUT /mdm (Acknowledged) → mdm-handler λ
+                        → SNS (checkin-sns) [ACTION_COMPLETED event]
+                          → SQS → checkin-handler λ
+                            → UPDATE action_executions: ACTION_COMPLETED
+                            → UPDATE devices: current_policy_id → Locked
+                            → INSERT milestones
+                            → AppSync subscription → Dashboard real-time update
 ```
 
-### 3.9.2 Chat Flow
+### 3.9.2 Checkin Events
+
+| Event | Source | checkin-handler Action |
+|-------|--------|----------------------|
+| `DEVICE_TOKEN_UPDATE` | Device TokenUpdate check-in | UPSERT `device_tokens` (push_token, push_magic, unlock_token) |
+| `DEVICE_RELEASED` | Device CheckOut (MDM profile removed) | UPDATE `devices` → Released policy |
+| `ACTION_COMPLETED` | Device Status=Acknowledged | UPDATE `action_executions` + `devices.current_policy_id` + INSERT `milestones` |
+| `ACTION_FAILED` | Device Status=Error | UPDATE `action_executions` → FAILED, clear `assigned_action_id` |
+
+### 3.9.3 Chat Flow
 
 ```
 Admin → Chat UI → AppSync mutation sendChatMessage(input)
-  → chat-handler Lambda
+  → chat-handler λ
     → validate JWT → load 10 recent messages from RDS
       → build [system_prompt + history + user_msg]
         → call GPT-4o mini API (with tools)
-          → LLM returns tool_call: send_device_command(id, "lock", confirmed=false)
-            → Lambda: confirmed=false → return confirmation prompt
-              → LLM → User: "Xác nhận khóa thiết bị X?"
-                → User: "xác nhận"
-                  → LLM: send_device_command(confirmed=true)
-                    → Lambda: execute GraphQL mutation → command pipeline
-                      → return response to user
+          → LLM returns tool_call → Lambda executes tool
+            → return response to user via AppSync
 ```
 
-### 3.9.3 Real-time Subscription Flow
+### 3.9.4 Real-time Subscription Flow
 
 ```
 Dashboard (React) → AppSync WebSocket → subscribe onDeviceStateChange
   ...
-  checkin-ecs receives callback → updates RDS
+  checkin-handler receives ACTION_COMPLETED event → updates RDS
     → triggers AppSync mutation
       → AppSync pushes to all active subscriptions
         → Dashboard re-renders device card with new state

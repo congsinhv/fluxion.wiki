@@ -269,93 +269,60 @@ def validate_action(device, action_id):
 
 ## 3.19 Action Execution Flow (Command Pipeline)
 
-### Full Flow
+### 3-Layer Flow
 
-```mermaid
-sequenceDiagram
-    participant User as Người Dùng
-    participant API as AppSync
-    participant AR as action-resolver
-    participant AT as action-trigger
-    participant RDS as RDS PostgreSQL
-    participant IPA as ios-process-action
-    participant APNS as APNS
-    participant Device as iOS Device
-    participant ECS as checkin-ecs
-
-    User->>API: mutation executeAction(deviceId, actionId)
-    API->>AR: resolve
-
-    Note over AR: Guard checks
-    AR->>RDS: SELECT device WHERE id=deviceId
-    AR->>AR: Check: assigned_action_id IS NULL?
-    AR->>RDS: SELECT action WHERE id=actionId
-    AR->>AR: Check: action.from_state_id == device.state_id?
-    AR->>AT: enqueue (deviceId, actionId)
-    AR-->>API: return executionId (async)
-
-    Note over AT: Create execution record
-    AT->>RDS: INSERT action_executions (status=ACTION_PENDING)
-    AT->>RDS: UPDATE devices SET assigned_action_id
-    AT->>IPA: publish event (action_type_id)
-
-    Note over IPA: Send APNS command
-    IPA->>APNS: POST /3/device/{token}
-    APNS-->>IPA: 200 OK
-    IPA->>ECS: publish event (APNS sent)
-
-    Note over ECS: Mark APNS sent
-    ECS->>RDS: UPDATE action_executions SET status=ACTION_SENT
-
-    Note over Device: Apply action
-    Device->>ECS: POST /checkin {execId, status}
-
-    Note over ECS: Complete transition
-    ECS->>RDS: SELECT action.apply_policy_id FROM device.assigned_action_id
-    ECS->>RDS: UPDATE devices SET current_policy_id=policy.id, assigned_action_id=NULL
-    ECS->>RDS: INSERT milestones (device history)
-    ECS->>RDS: UPDATE action_executions SET status=ACTION_COMPLETED
+```
+BE (action-resolver)  → validate + enqueue
+BE (action-trigger)   → INSERT action_executions, publish command → SNS
+OEM (apns-sender)     → cache command + APNS silent push
+OEM (mdm-handler)     → serve command to device, receive result, publish event → SNS
+BE (checkin-handler)  → UPDATE action_executions + devices + INSERT milestones
 ```
 
-
+Xem sequence diagram chi tiết tại [T5 — Command Pipeline](https://github.com/congsinhv/fluxion/wiki/T5-—-Thiết-kế-Command-Pipeline-(Sequence-Diagram)) mục 3.27.
 
 ### Step-by-Step Breakdown
 
-
-| Step | Component              | Actions                               | DB Changes                                                                                                                  |
-| ---- | ---------------------- | ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| 1    | **action-resolver**    | Validate busy + transition + role     | SELECT only (read)                                                                                                          |
-| 2    | **action-trigger**     | Create execution, assign to device    | INSERT action_executions, UPDATE devices.assigned_action_id                                                                 |
-| 3    | **ios-process-action** | Send APNS command to device           | —                                                                                                                           |
-| 4    | **checkin-ecs**        | Receive APNS-sent event               | UPDATE action_executions.status → ACTION_SENT                                                                               |
-| 5    | **iOS Device**         | Apply action, send callback           | —                                                                                                                           |
-| 6    | **checkin-ecs**        | Process callback, complete transition | UPDATE devices (current_policy_id, assigned_action_id=NULL), INSERT milestones, UPDATE action_executions → ACTION_COMPLETED |
-
+| Step | Layer | Component | Actions | DB Changes |
+|------|-------|-----------|---------|------------|
+| 1 | BE | **action-resolver** | Validate busy + transition | SELECT only |
+| 2 | BE | **action-trigger** | Create execution, publish command | INSERT action_executions, UPDATE devices.assigned_action_id |
+| 3 | OEM | **apns-sender** | Cache command + send APNS | — (cache only, no DB) |
+| 4 | OEM | **mdm-handler** | Device polls → serve command | — (read cache, no DB) |
+| 5 | OEM | **mdm-handler** | Device result → publish event | — (SNS only, no DB) |
+| 6 | BE | **checkin-handler** | Process ACTION_COMPLETED event | UPDATE action_executions, devices, INSERT milestones |
 
 ### Hai FSM Liên Kết
 
 ```
-action_executions FSM:  ACTION_PENDING → ACTION_SENT → ACTION_COMPLETED
+action_executions FSM:  ACTION_PENDING ──────────────→ ACTION_COMPLETED
                                                             ↓ (trigger)
 Device state:           policy_A (active)  ──────────→  policy_B (locked)
                         via device.current_policy_id = action.apply_policy_id
 ```
 
-- **action_executions FSM**: theo dõi trạng thái **lệnh** (3 states + 1 fail)
+- **action_executions FSM**: theo dõi trạng thái **lệnh** (2 states + 1 fail)
 - **Device state**: theo dõi trạng thái **thiết bị** (implicit qua `current_policy_id → policy.state_id`)
-- Khi action_executions đạt `ACTION_COMPLETED` → `checkin-ecs` cập nhật `device.current_policy_id`
+- Khi `checkin-handler` nhận `ACTION_COMPLETED` event → cập nhật `device.current_policy_id`
+
+### Checkin Events (OEM → BE)
+
+| Event | Trigger | checkin-handler Action |
+|-------|---------|----------------------|
+| `DEVICE_TOKEN_UPDATE` | Device TokenUpdate check-in | UPSERT `device_tokens` |
+| `DEVICE_RELEASED` | Device CheckOut | UPDATE `devices` → Released policy |
+| `ACTION_COMPLETED` | Device Status=Acknowledged | UPDATE `action_executions` + `devices.current_policy_id` + INSERT `milestones` |
+| `ACTION_FAILED` | Device Status=Error | UPDATE `action_executions` → FAILED, clear `assigned_action_id` |
 
 ### Error Handling
 
+| Scenario | Layer | Component | Action |
+|----------|-------|-----------|--------|
+| Device đang busy | BE | action-resolver | Reject: `assigned_action_id IS NOT NULL` |
+| Invalid transition | BE | action-resolver | Reject: `action.from_state_id != device.state_id` |
+| APNS failure | OEM | apns-sender | Publish `ACTION_FAILED` event → BE |
+| Device timeout | BE | timeout-handler | Periodic check → mark stale as `ACTION_FAILED` |
+| Device báo lỗi | OEM | mdm-handler | Publish `ACTION_FAILED` event → BE |
 
-| Scenario           | Component          | Action                                                            |
-| ------------------ | ------------------ | ----------------------------------------------------------------- |
-| Device đang busy   | action-resolver    | Reject: `assigned_action_id IS NOT NULL`                          |
-| Invalid transition | action-resolver    | Reject: `action.from_state_id != device.state_id`                 |
-| APNS failure       | ios-process-action | UPDATE action_executions → ACTION_FAILED                          |
-| Device timeout     | checkin-ecs (DLQ)  | UPDATE action_executions → ACTION_FAILED, device state giữ nguyên |
-| Device báo lỗi     | checkin-ecs        | UPDATE action_executions → ACTION_FAILED, device state giữ nguyên |
-
-
-> **Nguyên tắc:** Khi action thất bại, device state **giữ nguyên** — chỉ cập nhật khi ACTION_COMPLETED.
+> **Nguyên tắc:** OEM không update DB. Mọi DB changes đi qua `checkin-handler` (BE).
 

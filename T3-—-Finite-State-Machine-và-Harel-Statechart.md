@@ -248,20 +248,18 @@ Admin gửi lệnh "Lock Device"
     → (khi ACTION_COMPLETED) → Device: current_policy_id = action.apply_policy_id (locked)
 ```
 
-**Action Execution Flow:**
+**Action Execution Flow (3-Layer):**
 
-1. **action-resolver**: Validate `device.assigned_action_id IS NULL` (not busy) + `action.from_state_id == device.state_id` (valid transition)
-2. **action-trigger**: INSERT `action_executions` (ACTION_PENDING) + UPDATE `devices.assigned_action_id`
-3. **ios-process-action**: Gửi APNS command → publish event
-4. **checkin-ecs**: Nhận event → UPDATE `action_executions` SET status = `ACTION_SENT`
-5. **iOS Device**: Apply action → callback POST /checkin
-6. **checkin-ecs**: Nhận callback →
-   - Tìm `policy` từ `action.apply_policy_id` (via `device.assigned_action_id`)
-   - UPDATE `devices` SET `current_policy_id = policy.id`, `assigned_action_id = NULL`
-   - INSERT `milestones` (device history)
+1. **BE** `action-resolver`: Validate `assigned_action_id IS NULL` + `action.from_state_id == device.state_id`
+2. **BE** `action-trigger`: INSERT `action_executions` (ACTION_PENDING), publish command → SNS
+3. **OEM** `apns-sender`: Cache command + send APNS silent push (wake device)
+4. **OEM** `mdm-handler`: Device polls → serve command from cache → device executes → device sends result → publish event → SNS
+5. **BE** `checkin-handler`: Nhận `ACTION_COMPLETED` event →
+   - UPDATE `devices` SET `current_policy_id = action.apply_policy_id`, `assigned_action_id = NULL`
+   - INSERT `milestones`
    - UPDATE `action_executions` SET status = `ACTION_COMPLETED`
 
-> Xem chi tiết flow tại [T5 — Thiết kế DeviceFSM](https://github.com/congsinhv/fluxion/wiki/T5-—-Thiết-kế-DeviceFSM) mục 3.19
+> **Nguyên tắc:** BE chỉ biết DB, OEM chỉ biết 3rd party. Xem chi tiết tại [T5 — Command Pipeline](https://github.com/congsinhv/fluxion/wiki/T5-—-Thiết-kế-Command-Pipeline-(Sequence-Diagram))
 
 ---
 

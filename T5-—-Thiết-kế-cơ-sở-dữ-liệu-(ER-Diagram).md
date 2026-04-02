@@ -17,6 +17,8 @@ erDiagram
     policies ||--o{ devices : "current_policy_id"
     policies ||--o{ milestones : "policy_id"
 
+    devices ||--|| device_informations : "device_id"
+    devices ||--|| device_tokens : "device_id"
     devices ||--o{ action_executions : "device_id"
     devices ||--o{ milestones : "device_id"
     devices ||--o{ device_profiles : "device_id"
@@ -61,25 +63,46 @@ erDiagram
 
     devices {
         uuid id PK
+        smallint state_id FK
+        smallint current_policy_id FK
+        uuid assigned_action_id FK
+        timestamptz created_at
+        timestamptz updated_at
+    }
+
+    device_informations {
+        uuid id PK
+        uuid device_id FK
         varchar serial_number UK
         varchar udid UK
         varchar name
         varchar model
         varchar os_version
-        smallint state_id FK
-        smallint current_policy_id FK
-        uuid assigned_action_id FK
-        varchar apns_token
+        float battery_level
+        varchar wifi_mac
+        bool is_supervised
         timestamptz last_checkin_at
         timestamptz created_at
         timestamptz updated_at
         jsonb ext_fields
     }
 
+    device_tokens {
+        uuid id PK
+        uuid device_id FK
+        bytea push_token
+        varchar push_magic
+        bytea unlock_token
+        varchar topic
+        timestamptz created_at
+        timestamptz updated_at
+    }
+
     action_executions {
         uuid id PK
         uuid device_id FK
         uuid action_id FK
+        uuid command_uuid UK
         varchar status
         timestamptz created_at
         timestamptz updated_at
@@ -143,9 +166,9 @@ erDiagram
 
 ## 3.23 Table Definitions
 
-### 3.23.1 FSM Tables (state/policy/action)
+### 3.23.1 FSM Tables (services/states/policies/actions)
 
-Đã định nghĩa chi tiết trong [T5 — DeviceFSM](https://github.com/congsinhv/fluxion/wiki/T5-—-Thiết-kế-DeviceFSM) mục 3.18. Tóm tắt:
+Đã định nghĩa chi tiết trong [T5 — DeviceFSM](https://github.com/congsinhv/fluxion/wiki/T5-—-Thiết-kế-DeviceFSM) mục 3.18.
 
 | Table | Rows | Mô tả |
 |-------|------|-------|
@@ -155,55 +178,89 @@ erDiagram
 | `actions` | ~12 | Transitions implicit: `from_state_id` → `apply_policy_id` |
 | `milestones` | Growing | Device history — mỗi state change tạo 1 record |
 
-### 3.23.2 devices
+### 3.23.2 devices (Fluxion business data)
 
 ```sql
 CREATE TABLE devices (
-    id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    serial_number   VARCHAR(50) UNIQUE NOT NULL,
-    udid            VARCHAR(50) UNIQUE NOT NULL,
-    name            VARCHAR(200),
-    model           VARCHAR(100),                   -- iPhone 15 Pro, iPad Air M2, etc.
-    os_version      VARCHAR(20),                    -- 17.4.1, 18.0, etc.
-    state_id        SMALLINT NOT NULL REFERENCES states(id) DEFAULT 1,
-    current_policy_id SMALLINT REFERENCES policies(id),
-    assigned_action_id UUID REFERENCES actions(id), -- NULL = not busy, NOT NULL = action in progress
-    apns_token      VARCHAR(200),                   -- Device push token for APNS
-    last_checkin_at TIMESTAMPTZ,
-    created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    ext_fields      JSONB                           -- { "enrolled_via": "DEP", "managed_by": "...", ... }
+    id                  UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    state_id            SMALLINT NOT NULL REFERENCES states(id) DEFAULT 1,
+    current_policy_id   SMALLINT REFERENCES policies(id),
+    assigned_action_id  UUID REFERENCES actions(id),  -- NULL = not busy
+    created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at          TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 ```
 
-**Key fields:**
-- `state_id`: current FSM state (redundant with `current_policy_id → policy.state_id`, dùng để query nhanh)
-- `current_policy_id`: policy hiện tại — IS the device state
-- `assigned_action_id`: action đang thực thi. `NOT NULL` = device busy, reject new actions
+**Chỉ chứa Fluxion business fields:** FSM state, policy, assigned action. Không chứa Apple MDM data.
 
-### 3.23.3 action_executions
+### 3.23.3 device_informations (Apple MDM query data)
+
+```sql
+CREATE TABLE device_informations (
+    id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    device_id       UUID NOT NULL UNIQUE REFERENCES devices(id) ON DELETE CASCADE,
+    serial_number   VARCHAR(50) UNIQUE NOT NULL,
+    udid            VARCHAR(50) UNIQUE NOT NULL,
+    name            VARCHAR(200),
+    model           VARCHAR(100),           -- iPhone 15 Pro, iPad Air M2
+    os_version      VARCHAR(20),            -- 17.4.1, 18.0
+    battery_level   REAL,                   -- 0.0 → 1.0
+    wifi_mac        VARCHAR(20),
+    is_supervised   BOOLEAN DEFAULT FALSE,
+    last_checkin_at TIMESTAMPTZ,
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    ext_fields      JSONB                   -- additional MDM query fields
+);
+```
+
+**Data source:** Response từ `DeviceInformation` MDM command (server chủ động gửi command hỏi device).
+
+### 3.23.4 device_tokens (Apple MDM protocol tokens)
+
+```sql
+CREATE TABLE device_tokens (
+    id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    device_id       UUID NOT NULL UNIQUE REFERENCES devices(id) ON DELETE CASCADE,
+    push_token      BYTEA NOT NULL,         -- APNS Token (binary)
+    push_magic      VARCHAR(200) NOT NULL,  -- PushMagic string for APNS payload
+    unlock_token    BYTEA,                  -- UnlockToken for ClearPasscode (optional)
+    topic           VARCHAR(200) NOT NULL,  -- Topic device subscribes to
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+```
+
+**Data source:** Device `TokenUpdate` check-in message. Updated khi device enrollment hoặc iOS rotate push token.
+
+**Event:** `DEVICE_TOKEN_UPDATE` → `checkin-handler` UPSERT.
+
+### 3.23.5 action_executions
 
 ```sql
 CREATE TABLE action_executions (
     id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     device_id       UUID NOT NULL REFERENCES devices(id),
     action_id       UUID NOT NULL REFERENCES actions(id),
+    command_uuid    UUID NOT NULL UNIQUE DEFAULT gen_random_uuid(),  -- match MDM CommandUUID
     status          VARCHAR(20) NOT NULL DEFAULT 'ACTION_PENDING',
     created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    ext_fields      JSONB       -- { "failed_reason": "device_timeout", "apns_message_id": "...", "retry_count": 0 }
+    ext_fields      JSONB       -- { "failed_reason": "...", "error_chain": [...] }
 );
--- status values: ACTION_PENDING, ACTION_SENT, ACTION_COMPLETED, ACTION_FAILED
+-- status values: ACTION_PENDING, ACTION_COMPLETED, ACTION_FAILED
 ```
 
-### 3.23.4 profiles & device_profiles
+**`command_uuid`**: unique ID gửi tới device trong MDM command. Device trả result kèm `CommandUUID` → OEM match và publish event → BE `checkin-handler` tìm `action_executions` by `command_uuid`.
+
+### 3.23.6 profiles & device_profiles
 
 ```sql
 CREATE TABLE profiles (
     id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     name            VARCHAR(200) NOT NULL,
-    profile_type    VARCHAR(50) NOT NULL,            -- wifi, vpn, restriction, passcode, etc.
-    payload         JSONB NOT NULL,                  -- MDM profile payload
+    profile_type    VARCHAR(50) NOT NULL,    -- wifi, vpn, restriction, passcode
+    payload         JSONB NOT NULL,          -- MDM profile payload
     created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -216,7 +273,7 @@ CREATE TABLE device_profiles (
 );
 ```
 
-### 3.23.5 users
+### 3.23.7 users
 
 ```sql
 CREATE TABLE users (
@@ -224,16 +281,14 @@ CREATE TABLE users (
     email           VARCHAR(255) UNIQUE NOT NULL,
     name            VARCHAR(200) NOT NULL,
     role            VARCHAR(20) NOT NULL DEFAULT 'operator',  -- admin, operator
-    cognito_sub     VARCHAR(100) UNIQUE NOT NULL,             -- Cognito user sub (external ID)
+    cognito_sub     VARCHAR(100) UNIQUE NOT NULL,
     is_active       BOOLEAN NOT NULL DEFAULT TRUE,
     created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 ```
 
-> **Lưu ý:** Authentication/authorization xử lý bởi AWS Cognito + JWT. Table `users` chỉ lưu profile và role mapping — không lưu password.
-
-### 3.23.6 chat_sessions & chat_messages
+### 3.23.8 chat_sessions & chat_messages
 
 ```sql
 CREATE TABLE chat_sessions (
@@ -246,66 +301,78 @@ CREATE TABLE chat_sessions (
 CREATE TABLE chat_messages (
     id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     session_id      UUID NOT NULL REFERENCES chat_sessions(id) ON DELETE CASCADE,
-    role            VARCHAR(20) NOT NULL,            -- user, assistant, tool
-    content         TEXT,                            -- message text (NULL nếu tool_calls only)
-    tool_calls      JSONB,                           -- LLM tool call request: [{id, name, arguments}]
-    tool_result     JSONB,                           -- tool execution result
+    role            VARCHAR(20) NOT NULL,    -- user, assistant, tool
+    content         TEXT,
+    tool_calls      JSONB,                   -- [{id, name, arguments}]
+    tool_result     JSONB,
     created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 ```
-
-**Chat context window:** Chatbot load 10 messages gần nhất từ session khi xử lý request mới (FR4.5).
 
 ---
 
 ## 3.24 Indexes
 
 ```sql
--- devices: query by state, policy, serial
+-- devices
 CREATE INDEX idx_devices_state_id ON devices(state_id);
 CREATE INDEX idx_devices_current_policy_id ON devices(current_policy_id);
-CREATE INDEX idx_devices_assigned_action_id ON devices(assigned_action_id) WHERE assigned_action_id IS NOT NULL;
+CREATE INDEX idx_devices_assigned ON devices(assigned_action_id) WHERE assigned_action_id IS NOT NULL;
 
--- action_executions: query by device, active executions
+-- device_informations
+CREATE UNIQUE INDEX idx_di_device_id ON device_informations(device_id);
+
+-- device_tokens
+CREATE UNIQUE INDEX idx_dt_device_id ON device_tokens(device_id);
+
+-- action_executions
 CREATE INDEX idx_ae_device_id ON action_executions(device_id);
-CREATE INDEX idx_ae_action_id ON action_executions(action_id);
+CREATE UNIQUE INDEX idx_ae_command_uuid ON action_executions(command_uuid);
 CREATE INDEX idx_ae_active ON action_executions(status) WHERE status NOT IN ('ACTION_COMPLETED', 'ACTION_FAILED');
 
--- milestones: device history timeline
+-- milestones
 CREATE INDEX idx_milestones_device_id ON milestones(device_id);
 CREATE INDEX idx_milestones_created_at ON milestones(created_at);
 
--- device_profiles: lookup by device
+-- device_profiles
 CREATE INDEX idx_dp_device_id ON device_profiles(device_id);
 
--- chat: session lookup, message timeline
+-- chat
 CREATE INDEX idx_chat_sessions_user_id ON chat_sessions(user_id);
-CREATE INDEX idx_chat_messages_session_id ON chat_messages(session_id);
-CREATE INDEX idx_chat_messages_created_at ON chat_messages(session_id, created_at);
+CREATE INDEX idx_chat_messages_session ON chat_messages(session_id, created_at);
 ```
-
-**Index strategy:**
-- Partial index cho `assigned_action_id` (`WHERE NOT NULL`) — chỉ index devices đang busy
-- Partial index cho `action_executions.status` (`WHERE NOT IN terminal`) — chỉ index active executions
-- Composite index cho `chat_messages(session_id, created_at)` — hỗ trợ query 10 messages gần nhất
 
 ---
 
 ## 3.25 Table Summary
 
-| Table | Type | Est. Rows | Growth |
-|-------|------|-----------|--------|
-| `services` | Config | ~3 | Static |
-| `states` | Config | 6 | Static |
-| `policies` | Config | ~6 | Static |
-| `actions` | Config | ~12 | Rare |
-| `devices` | Core | 100–10K | Slow |
-| `action_executions` | Transactional | 10K–100K | Medium |
-| `milestones` | History | 10K–100K | Medium |
-| `profiles` | Config | ~20 | Rare |
-| `device_profiles` | Junction | ~devices×3 | Slow |
-| `users` | Core | ~50 | Rare |
-| `chat_sessions` | Transactional | ~500 | Slow |
-| `chat_messages` | Transactional | ~5K | Medium |
+| Table | Type | Separation | Growth |
+|-------|------|------------|--------|
+| `services` | Config | — | Static |
+| `states` | Config | — | Static |
+| `policies` | Config | — | Static |
+| `actions` | Config | — | Rare |
+| `devices` | Core | Fluxion business | Slow |
+| `device_informations` | Core | Apple MDM query data | Slow |
+| `device_tokens` | Core | Apple MDM protocol tokens | Slow |
+| `action_executions` | Transactional | — | Medium |
+| `milestones` | History | — | Medium |
+| `profiles` | Config | — | Rare |
+| `device_profiles` | Junction | — | Slow |
+| `users` | Core | — | Rare |
+| `chat_sessions` | Transactional | — | Slow |
+| `chat_messages` | Transactional | — | Medium |
 
-> **Scale note:** Fluxion là ĐATN (graduation thesis project), estimated scale ~100–1000 devices. Schema thiết kế đủ cho production nhỏ, không over-engineer cho enterprise scale.
+### Device Data Separation
+
+```
+devices              → Fluxion business: state, policy, assigned_action
+device_informations  → Apple MDM: serial, udid, model, os_version, battery
+device_tokens        → Apple MDM protocol: push_token, push_magic, unlock_token
+```
+
+**Lý do tách:**
+- **Separation of concerns:** Fluxion data vs Apple MDM data
+- **Update frequency:** tokens update thường xuyên, device info update khi query, business data update khi action
+- **Security:** `device_tokens` chứa sensitive data (unlock_token)
+- **OEM independence:** Nếu đổi 3rd party (iOS → Android), chỉ thay `device_informations` + `device_tokens`, không đụng `devices`
