@@ -86,14 +86,14 @@ DeviceFSM của Fluxion sử dụng FSM phẳng (*flat FSM*) với guard conditi
 
 ### 2.19.1 Định Nghĩa States
 
-| State | Mô tả | Các lệnh được phép |
-|-------|-------|-------------------|
-| **idle** | Thiết bị được tạo trong hệ thống, chưa đăng ký | `register_complete` |
-| **registered** | Đã đăng ký MDM, chưa hoàn tất enrollment | `enroll_start`, `enroll_complete`, `release` |
-| **enrolled** | Đang trong quá trình enrollment | `enroll_complete`, `release` |
-| **active** | Đã enrolled đầy đủ, đang hoạt động bình thường | `lock`, `notify`, `release` |
-| **locked** | Bị khóa bởi admin (mất/trộm/vi phạm chính sách) | `unlock`, `release` |
-| **released** | Đã loại khỏi quản lý MDM | *(terminal — không có transition ra)* |
+| State | Mô tả | Các action được phép |
+|-------|-------|---------------------|
+| **Idle** | Thiết bị được upload vào hệ thống, chưa đăng ký | `Register` |
+| **Registered** | Đã đăng ký MDM, chưa hoàn tất enrollment | `Checkin` |
+| **Enrolled** | Đang trong quá trình enrollment | `Activate` |
+| **Active** | Đã enrolled đầy đủ, đang hoạt động bình thường | `Lock`, `Send Message`, `Release`, `Deregister` |
+| **Locked** | Bị khóa bởi admin (mất/trộm/vi phạm chính sách) | `Unlock`, `Lock Message`, `Release`, `Deregister` |
+| **Released** | Đã loại khỏi quản lý MDM | *(terminal — không có transition ra)* |
 
 *Bảng 2.14: DeviceFSM states trong Fluxion*
 
@@ -114,19 +114,22 @@ action.apply_policy_id ──→ policy.state_id ──→ state (destination)
 
 | Action | Source State | Destination Policy → State |
 |--------|-------------|---------------------------|
-| Register Complete | idle | Registered Policy → registered |
-| Enroll Start | registered | Enrolled Policy → enrolled |
-| Enroll Complete | idle, registered, enrolled | Active Policy → active |
-| Lock Device | active | Locked Policy → locked |
-| Unlock Device | locked | Active Policy → active |
-| Send Message | active | Active Policy → active *(internal)* |
-| Lock Message | locked | Locked Policy → locked *(internal)* |
-| Release Device | NULL *(wildcard)* | Released Policy → released |
+| Upload | NULL *(initial)* | Idle → Idle |
+| Register | Idle | Registered → Registered |
+| Checkin | Registered | Enrolled → Enrolled |
+| Activate | Enrolled | Active → Active |
+| Lock | Active | Locked → Locked |
+| Unlock | Locked | Active → Active |
+| Send Message | Active | Active → Active *(internal)* |
+| Lock Message | Locked | Locked → Locked *(internal)* |
+| Release | Active, Locked | Released → Released |
+| Deregister | Active, Locked | Idle → Idle |
 
 **Lưu ý thiết kế:**
-- `Enroll Complete` có nhiều source states → hỗ trợ *fast-path enrollment* (Apple DEP có thể skip bước `registered` → `enrolled` và đến thẳng `active`)
-- `Release Device` dùng `from_state_id = NULL` (wildcard) → admin có thể thu hồi thiết bị từ bất kỳ state nào
-- `Send Message` và `Lock Message` là *internal transitions* — `apply_policy_id` trỏ về cùng state, không đổi `current_policy_id`
+- `Upload` là initial action (`from_state_id = NULL`) — device được tạo với policy Idle
+- `Release` có 2 entries riêng cho Active và Locked (không dùng wildcard)
+- `Deregister` đưa device về Idle — cho phép re-enroll (khác với Release là terminal)
+- `Send Message` và `Lock Message` là *internal transitions* — `apply_policy_id` trỏ về cùng state
 - Xem chi tiết schema tại [T5 — Thiết kế DeviceFSM](https://github.com/congsinhv/fluxion/wiki/T5-—-Thiết-kế-DeviceFSM) mục 3.18
 
 ### 2.19.3 State Diagram
@@ -222,10 +225,11 @@ Fluxion lưu trữ toàn bộ FSM definition trong database — states và trans
 
 | Bảng | Vai trò |
 |------|---------|
-| `state` | Định nghĩa các trạng thái (`id smallint`, `name`, `color`) |
-| `policy` | Quy tắc chuyển đổi (`id smallint`, `name`, `service_type_id`, `state_id`) |
-| `action` | Hành động kích hoạt transition (`id uuid`, `name`, `from_state_id`, `apply_policy_id`, `configuration jsonb`, `ext_fields jsonb`) |
-| `milestone` | Lịch sử thực thi (`id uuid`, `device_id`, `assigned_action_id`, `policy_id`, `ext_fields`) |
+| `services` | Loại dịch vụ (`id smallint`, `name`, `is_enabled`) |
+| `states` | Định nghĩa các trạng thái (`id smallint`, `name`) |
+| `policies` | Quy tắc áp dụng, gắn với state (`id smallint`, `name`, `service_type_id`, `state_id`, `color`) |
+| `actions` | Hành động kích hoạt transition (`id uuid`, `name`, `action_type_id`, `from_state_id`, `service_type_id`, `apply_policy_id`, `configuration jsonb`, `ext_fields jsonb`) |
+| `milestones` | Lịch sử thực thi — device history (`id uuid`, `device_id`, `assigned_action_id`, `policy_id`, `ext_fields`) |
 
 **Lợi ích so với transitions library:**
 - States/transitions có thể thay đổi mà không cần redeploy code
@@ -265,14 +269,15 @@ Admin gửi lệnh "Lock Device"
 
 | Khái niệm lý thuyết | Nguồn | Biểu hiện trong Fluxion |
 |---------------------|-------|------------------------|
-| FSM quintuple (Q, Σ, δ, q₀, F) | [1] | 6 states, 8 triggers, δ = implicit via `action → policy → state` |
+| FSM quintuple (Q, Σ, δ, q₀, F) | [1] | 6 states, 12 actions, δ = implicit via `action → policy → state` |
 | Moore Machine | [1] | Device state (via `current_policy_id`) xác định actions được phép |
-| Guard conditions | Harel [5] | `action.from_state_id == device.state_id` + busy check + role check |
-| Wildcard source (`*`) | [5] | `Release Device`: `from_state_id = NULL` — từ bất kỳ state |
-| Fast-path enrollment | — | `Enroll Complete` có nhiều source states (DEP support) |
-| Terminal state | [1] | `released` — không có transition ra |
+| Guard conditions | Harel [5] | `action.from_state_id == device.state_id` + busy check |
+| Initial action | — | `Upload`: `from_state_id = NULL` — tạo device với Idle policy |
+| Terminal state | [1] | `Released` — không có transition ra |
+| Non-terminal reset | — | `Deregister`: Active/Locked → Idle — cho phép re-enroll |
 | Two FSMs linked | — | action_executions FSM (ACTION_COMPLETED) → update `device.current_policy_id` |
-| DB-driven FSM | — | Transitions implicit qua `state` + `action` + `policy` tables, không hardcode |
+| DB-driven FSM | — | Transitions implicit qua `services` + `states` + `actions` + `policies` tables |
+| Multi-service | — | `services` table cho phép phân loại actions theo service type (Inventory, Postpaid) |
 
 *Bảng 2.16: Ánh xạ lý thuyết FSM — thực tiễn Fluxion*
 
