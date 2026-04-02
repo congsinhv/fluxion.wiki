@@ -35,15 +35,14 @@ graph TB
         SNS_CMD[command-sns<br/>SNS Topic]
         SNS_CHECKIN[checkin-sns<br/>SNS Topic]
         SQS_AT[action-trigger-sqs]
-        SQS_APNS[apns-sender-sqs]
+        SQS_OEM[apple-process-action-sqs]
         SQS_CK[checkin-handler-sqs]
         DLQ[Dead Letter Queue]
     end
 
     subgraph "OEM Layer"
-        APIGW[API Gateway<br/>mTLS — MDM endpoint]
-        MDM[mdm-handler λ]
-        APNS_L[apns-sender λ]
+        APIGW[API Gateway<br/>fluxion.oem-service.com/api/v1/apple]
+        OEM_L[apple-process-action λ]
         CACHE[(Redis / DynamoDB<br/>Command Cache)]
     end
 
@@ -67,17 +66,18 @@ graph TB
     AR -->|enqueue| SQS_AT
     SQS_AT --> AT
     AT -->|publish| SNS_CMD
-    SNS_CMD --> SQS_APNS
-    SQS_APNS --> APNS_L
+    SNS_CMD --> SQS_OEM
+    SQS_OEM --> OEM_L
 
-    APNS_L -->|cache command| CACHE
-    APNS_L -->|silent push| APNS
+    OEM_L -->|cache command| CACHE
+    OEM_L -->|POST /apns| APIGW
+    APIGW -->|proxy| APNS
     APNS -->|wake| DEVICE
 
     DEVICE -->|PUT /mdm| APIGW
-    APIGW --> MDM
-    MDM -->|read command| CACHE
-    MDM -->|publish result| SNS_CHECKIN
+    APIGW -->|invoke| OEM_L
+    OEM_L -->|read command| CACHE
+    OEM_L -->|publish result| SNS_CHECKIN
     SNS_CHECKIN --> SQS_CK
     SQS_CK --> CK
 
@@ -127,10 +127,18 @@ graph TB
 #### OEM Layer
 | Component | Type | Vai trò |
 |-----------|------|---------|
-| API Gateway | HTTP API + mTLS | MDM endpoint — devices PUT /mdm với client cert |
-| `mdm-handler` | Lambda | Parse MDM plist, trả command từ cache, publish result event |
-| `apns-sender` | Lambda | Cache command + gửi APNS silent push `{"mdm":"PushMagic"}` |
+| API Gateway | HTTP API | `fluxion.oem-service.com/api/v1/apple` — tất cả HTTPS traffic |
+| `apple-process-action` | Lambda (SQS + API GW) | 1 Lambda, 2 triggers: cache + APNS (SQS) và MDM protocol (API GW) |
 | Command Cache | Redis hoặc DynamoDB | Temporary command storage — OEM không query RDS |
+
+**API Gateway routes:**
+
+| Route | Direction | Target |
+|-------|-----------|--------|
+| `PUT /mdm` | Inbound (device → Fluxion) | → invoke `apple-process-action` λ |
+| `POST /apns/{token}` | Outbound (Fluxion → Apple) | → HTTP proxy → `api.push.apple.com` |
+
+**Lambda không gọi HTTPS trực tiếp** — mọi HTTP traffic đi qua API Gateway → no NAT Gateway needed.
 
 #### Event Layer
 | Component | Vai trò |
@@ -138,7 +146,7 @@ graph TB
 | `command-sns` | Fan-out commands từ BE → OEM |
 | `checkin-sns` | Fan-out device events từ OEM → BE |
 | `action-trigger-sqs` | Buffer cho action-trigger Lambda |
-| `apns-sender-sqs` | Buffer cho apns-sender Lambda |
+| `apple-process-action-sqs` | Buffer cho apple-process-action Lambda |
 | `checkin-handler-sqs` | Buffer cho checkin-handler Lambda |
 | DLQ | Capture messages thất bại sau 3 retries |
 
@@ -164,7 +172,7 @@ graph TB
 
         subgraph "Private Subnet"
             LAMBDA_BE[BE Lambdas<br/>resolvers + workers]
-            LAMBDA_OEM[OEM Lambdas<br/>mdm-handler, apns-sender]
+            LAMBDA_OEM[OEM Lambda<br/>apple-process-action]
             RDS_PRI[(RDS Primary<br/>db.t3.micro)]
         end
 
@@ -208,7 +216,7 @@ graph TB
 | `auth` | Cognito User Pool, App Client |
 | `api` | AppSync API, all BE resolvers |
 | `compute-be` | BE Lambda functions, IAM roles |
-| `compute-oem` | OEM Lambda functions, IAM roles |
+| `compute-oem` | `apple-process-action` Lambda, IAM roles |
 | `messaging` | SNS topics, SQS queues, DLQ |
 | `mdm-endpoint` | API Gateway HTTP API, mTLS config, custom domain |
 | `cache` | ElastiCache Redis cluster / DynamoDB table |
@@ -223,16 +231,16 @@ graph TB
 Admin → Dashboard → AppSync mutation executeAction(deviceId, actionId)
   → action-resolver λ [validate: busy? valid transition?]
     → SQS (action-trigger-sqs)
-      → action-trigger λ [INSERT action_executions: ACTION_PENDING, UPDATE devices.assigned_action_id]
+      → action-trigger λ [INSERT action_executions: ACTION_PENDING, UPDATE devices]
         → SNS (command-sns) [command payload + device tokens]
-          → SQS (apns-sender-sqs)
-            → apns-sender λ [cache command + send APNS silent push]
-              → APNS → iOS Device [wake up]
-                → Device PUT /mdm (Idle) → API Gateway (mTLS) → mdm-handler λ
-                  → read command from cache → respond with DeviceLock command
+          → SQS (apple-process-action-sqs)
+            → apple-process-action λ [cache command → Redis]
+              → API Gateway POST /apns/{token} → proxy → APNS [silent push]
+                → iOS Device [wake up]
+                  → API Gateway PUT /mdm → apple-process-action λ [read cache → respond]
                     → Device executes DeviceLock
-                      → Device PUT /mdm (Acknowledged) → mdm-handler λ
-                        → SNS (checkin-sns) [ACTION_COMPLETED event]
+                      → API Gateway PUT /mdm → apple-process-action λ [receive result]
+                        → SNS (checkin-sns) [ACTION_COMPLETED]
                           → SQS → checkin-handler λ
                             → UPDATE action_executions: ACTION_COMPLETED
                             → UPDATE devices: current_policy_id → Locked

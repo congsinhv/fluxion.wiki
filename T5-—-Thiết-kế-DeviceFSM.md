@@ -274,8 +274,8 @@ def validate_action(device, action_id):
 ```
 BE (action-resolver)  → validate + enqueue
 BE (action-trigger)   → INSERT action_executions, publish command → SNS
-OEM (apns-sender)     → cache command + APNS silent push
-OEM (mdm-handler)     → serve command to device, receive result, publish event → SNS
+OEM (apple-process-action)     → cache command + APNS silent push
+OEM (apple-process-action)     → serve command to device, receive result, publish event → SNS
 BE (checkin-handler)  → UPDATE action_executions + devices + INSERT milestones
 ```
 
@@ -287,9 +287,9 @@ Xem sequence diagram chi tiết tại [T5 — Command Pipeline](https://github.c
 |------|-------|-----------|---------|------------|
 | 1 | BE | **action-resolver** | Validate busy + transition | SELECT only |
 | 2 | BE | **action-trigger** | Create execution, publish command | INSERT action_executions, UPDATE devices.assigned_action_id |
-| 3 | OEM | **apns-sender** | Cache command + send APNS | — (cache only, no DB) |
-| 4 | OEM | **mdm-handler** | Device polls → serve command | — (read cache, no DB) |
-| 5 | OEM | **mdm-handler** | Device result → publish event | — (SNS only, no DB) |
+| 3 | OEM | **apple-process-action** | Cache command + send APNS | — (cache only, no DB) |
+| 4 | OEM | **apple-process-action** | Device polls → serve command | — (read cache, no DB) |
+| 5 | OEM | **apple-process-action** | Device result → publish event | — (SNS only, no DB) |
 | 6 | BE | **checkin-handler** | Process ACTION_COMPLETED event | UPDATE action_executions, devices, INSERT milestones |
 
 ### Hai FSM Liên Kết
@@ -320,9 +320,9 @@ Device state:           policy_A (active)  ──────────→  po
 |----------|-------|-----------|--------|
 | Device đang busy | BE | action-resolver | Reject: `assigned_action_id IS NOT NULL` |
 | Invalid transition | BE | action-resolver | Reject: `action.from_state_id != device.state_id` |
-| APNS failure | OEM | apns-sender | Publish `ACTION_FAILED` event → BE |
+| APNS failure | OEM | apple-process-action | Publish `ACTION_FAILED` event → BE |
 | Device timeout | BE | timeout-handler | Periodic check → mark stale as `ACTION_FAILED` |
-| Device báo lỗi | OEM | mdm-handler | Publish `ACTION_FAILED` event → BE |
+| Device báo lỗi | OEM | apple-process-action | Publish `ACTION_FAILED` event → BE |
 
 > **Nguyên tắc:** OEM không update DB. Mọi DB changes đi qua `checkin-handler` (BE).
 

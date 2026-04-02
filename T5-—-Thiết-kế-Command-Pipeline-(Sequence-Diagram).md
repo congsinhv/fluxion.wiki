@@ -7,7 +7,7 @@
 
 ## 3.26 Overview
 
-Command Pipeline xử lý lệnh phân tán theo **Choreography Saga** pattern, chia thành **3 layers**: BE (business logic + DB), OEM (Apple MDM protocol), Event (SNS/SQS glue).
+Command Pipeline xử lý lệnh phân tán theo **Choreography Saga** pattern, chia thành **3 layers**: BE (business logic + DB), OEM (Apple OEM protocol), Event (SNS/SQS glue).
 
 **Nguyên tắc:** BE chỉ biết DB. OEM chỉ biết 3rd party (APNS + device). Giao tiếp qua events.
 
@@ -18,8 +18,8 @@ Command Pipeline xử lý lệnh phân tán theo **Choreography Saga** pattern, 
 | BE | `action-resolver` | Lambda (AppSync) | Validate + enqueue |
 | BE | `action-trigger` | Lambda (SQS) | Create execution record, publish command |
 | BE | `checkin-handler` | Lambda (SQS) | Process device events → update DB |
-| OEM | `apns-sender` | Lambda (SQS) | Cache command + send APNS silent push |
-| OEM | `mdm-handler` | Lambda (API GW) | MDM protocol: serve command, receive result |
+| OEM | `apple-process-action` | Lambda (SQS + API GW) | Cache + APNS (SQS trigger) / OEM protocol (API GW trigger) |
+| OEM | API Gateway | HTTP API | `PUT /mdm` (device) + `POST /apns/{token}` (proxy → APNS) |
 
 ---
 
@@ -34,13 +34,12 @@ sequenceDiagram
     participant AT as action-trigger λ
     participant RDS as RDS PostgreSQL
     participant SNS1 as command-sns
-    participant SQS2 as apns-sender-sqs
-    participant APNS_L as apns-sender λ
+    participant SQS2 as apple-process-action-sqs
+    participant OEM as apple-process-action λ
     participant CACHE as Command Cache
+    participant APIGW as API Gateway
     participant APNS as Apple APNS
     participant Device as iOS Device
-    participant APIGW as API Gateway mTLS
-    participant MDM as mdm-handler λ
     participant SNS2 as checkin-sns
     participant SQS3 as checkin-handler-sqs
     participant CK as checkin-handler λ
@@ -60,25 +59,25 @@ sequenceDiagram
     end
 
     rect rgb(255, 248, 240)
-        Note over APNS_L,MDM: OEM Layer — Step 3-5
+        Note over OEM,OEM: OEM Layer — Step 3-5
         SNS1->>SQS2: fan-out
-        SQS2->>APNS_L: trigger
-        APNS_L->>CACHE: PUT command (key=device_udid)
-        APNS_L->>APNS: silent push {"mdm":"PushMagic"}
+        SQS2->>OEM: trigger (SQS)
+        OEM->>CACHE: PUT command (key=device_udid)
+        OEM->>APIGW: POST /apns/{token}
+        APIGW->>APNS: proxy → silent push {"mdm":"PushMagic"}
         APNS-->>Device: wake up
 
         Device->>APIGW: PUT /mdm (Status=Idle, UDID)
-        APIGW->>MDM: trigger (mTLS verified)
-        MDM->>CACHE: GET command (key=device_udid)
-        MDM-->>Device: 200 {CommandUUID, Command: DeviceLock}
-        MDM->>CACHE: DELETE command
+        APIGW->>OEM: invoke (API GW trigger)
+        OEM->>CACHE: GET + DELETE command (key=device_udid)
+        OEM-->>Device: 200 {CommandUUID, Command: DeviceLock}
 
         Device->>Device: execute DeviceLock
 
         Device->>APIGW: PUT /mdm (Status=Acknowledged, CommandUUID)
-        APIGW->>MDM: trigger
-        MDM->>SNS2: publish {event: ACTION_COMPLETED, command_uuid, udid}
-        MDM-->>Device: 200 (empty body)
+        APIGW->>OEM: trigger
+        OEM->>SNS2: publish {event: ACTION_COMPLETED, command_uuid, udid}
+        OEM-->>Device: 200 (empty body)
     end
 
     rect rgb(240, 255, 240)
@@ -101,15 +100,15 @@ sequenceDiagram
 
 ```mermaid
 sequenceDiagram
-    participant APNS_L as apns-sender λ
+    participant OEM as apple-process-action λ
     participant CACHE as Command Cache
     participant APNS as Apple APNS
     participant Device as iOS Device
     participant TH as timeout-handler λ
     participant RDS as RDS PostgreSQL
 
-    APNS_L->>CACHE: PUT command (TTL=60s)
-    APNS_L->>APNS: silent push
+    OEM->>CACHE: PUT command (TTL=60s)
+    OEM->>APNS: silent push
     APNS-->>Device: wake up (device OFFLINE)
 
     Note over CACHE: TTL expires → command auto-deleted
@@ -132,16 +131,16 @@ sequenceDiagram
 
 ```mermaid
 sequenceDiagram
-    participant APNS_L as apns-sender λ
+    participant OEM as apple-process-action λ
     participant APNS as Apple APNS
     participant SNS2 as checkin-sns
     participant CK as checkin-handler λ
     participant RDS as RDS PostgreSQL
 
-    APNS_L->>APNS: silent push
-    APNS-->>APNS_L: 400 BadDeviceToken
+    OEM->>APNS: silent push
+    APNS-->>OEM: 400 BadDeviceToken
 
-    APNS_L->>SNS2: publish {event: ACTION_FAILED, command_uuid, reason: apns_bad_token}
+    OEM->>SNS2: publish {event: ACTION_FAILED, command_uuid, reason: apns_bad_token}
     SNS2->>CK: via SQS
     CK->>RDS: UPDATE action_executions SET status='ACTION_FAILED'
     CK->>RDS: UPDATE devices SET assigned_action_id=NULL
@@ -216,12 +215,12 @@ sequenceDiagram
 | Queue | Consumer | Visibility Timeout | DLQ | maxReceiveCount |
 |-------|----------|-------------------|-----|-----------------|
 | `action-trigger-sqs` | action-trigger λ | 30s | `action-trigger-dlq` | 3 |
-| `apns-sender-sqs` | apns-sender λ | 30s | `apns-sender-dlq` | 3 |
+| `apple-process-action-sqs` | apple-process-action λ | 30s | `apple-process-action-dlq` | 3 |
 | `checkin-handler-sqs` | checkin-handler λ | 30s | — | — |
 
 | SNS Topic | Subscribers |
 |-----------|------------|
-| `command-sns` | `apns-sender-sqs` |
+| `command-sns` | `apple-process-action-sqs` |
 | `checkin-sns` | `checkin-handler-sqs` |
 
 ### Command Message (BE → OEM)
@@ -250,9 +249,9 @@ sequenceDiagram
 
 ---
 
-## 3.33 Command Type → MDM Mapping
+## 3.33 Command Type → OEM Mapping
 
-| action_type_id | Action | MDM Command | Pipeline |
+| action_type_id | Action | OEM Command | Pipeline |
 |---|---|---|---|
 | 1 | Upload | — | DB only |
 | 2 | Register | — | DB only |
@@ -260,16 +259,16 @@ sequenceDiagram
 | 4 | Activate | — | Enrollment complete |
 | 5 | Lock | `DeviceLock` | Full pipeline (APNS → device → result) |
 | 6 | Unlock | `ClearPasscode` | Full pipeline |
-| 7 | Send Message | APNS push notification | APNS only (no MDM command) |
+| 7 | Send Message | APNS push notification | APNS only (no OEM command) |
 | 8 | Lock Message | `DeviceLock` + Message | Full pipeline |
 | 9 | Release | `RemoveProfile` | Full pipeline |
 | 10 | Deregister | — | DB only |
 
 ---
 
-## 3.34 Apple MDM Protocol Reference
+## 3.34 Apple OEM Protocol Reference
 
-### Command Delivery (OEM mdm-handler)
+### Command Delivery (OEM apple-process-action)
 
 ```
 1. Server → APNS:     {"mdm":"PushMagic"}          ← silent push (wake device)
@@ -282,7 +281,7 @@ sequenceDiagram
 
 ### Checkin Events
 
-| MDM Event | Fluxion Event | Data |
+| OEM Event | Fluxion Event | Data |
 |---|---|---|
 | TokenUpdate check-in | `DEVICE_TOKEN_UPDATE` | push_token, push_magic, unlock_token, topic |
 | CheckOut check-in | `DEVICE_RELEASED` | udid |
