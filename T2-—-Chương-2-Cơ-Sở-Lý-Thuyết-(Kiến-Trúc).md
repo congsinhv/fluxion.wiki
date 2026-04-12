@@ -203,6 +203,16 @@ Fluxion tuân thủ định nghĩa CNCF Cloud Native: microservices, managed con
 
 ---
 
+## Tổng Hợp
+
+Chương 2 xây dựng nền tảng lý thuyết toàn diện cho hệ thống Fluxion MDM, bắt đầu từ tổng quan về Quản lý Thiết bị Di động (Mobile Device Management — MDM) và giao thức MDM của Apple. Giao thức Apple MDM, được chuẩn hoá qua tài liệu kỹ thuật chính thức và NIST SP 800-124, định nghĩa vòng đời quản lý thiết bị qua ba giai đoạn: đăng ký (enrollment), duy trì (maintenance), và thu hồi (unenrollment) — đây là khung khái niệm cốt lõi mà Fluxion triển khai trong hệ thống FSM quản lý trạng thái thiết bị.
+
+Phần kiến trúc phần mềm của chương tổng hợp bốn mô hình kiến trúc bổ trợ lẫn nhau: kiến trúc hướng sự kiện (Event-Driven Architecture — EDA), kiến trúc microservices, điện toán serverless (Serverless Computing), và ứng dụng cloud-native. Trong Fluxion, bốn mô hình này không áp dụng đơn lẻ mà được kết hợp thành kiến trúc hybrid: Lambda resolver phân tách theo domain (microservices), pipeline lệnh dựa trên SNS/SQS (EDA + serverless), và ECS Fargate cho callback inbound (container). Sự kết hợp này phản ánh nguyên tắc cloud-native — thiết kế phần mềm tận dụng tối đa khả năng co giãn, tự phục hồi, và độ sẵn sàng cao của nền tảng đám mây AWS.
+
+Bảng tổng hợp cuối chương (Bảng 2.3) xác nhận rằng mỗi mô hình kiến trúc giải quyết một yêu cầu phi chức năng cụ thể của MDM: EDA đảm bảo tính phi đồng bộ và tách biệt giữa các thành phần; serverless đảm bảo khả năng mở rộng tự động theo số lượng thiết bị; microservices đảm bảo ranh giới rõ ràng giữa các domain nghiệp vụ; container đảm bảo xử lý inbound callback ổn định. Sự lựa chọn kiến trúc này tạo ra cơ sở kỹ thuật vững chắc để triển khai các design pattern ở Chương 2 phần sau.
+
+---
+
 ## Tài Liệu Tham Khảo
 
 **[1]** Apple Inc. (2024). *MDM Protocol Reference*. Apple Developer Documentation.

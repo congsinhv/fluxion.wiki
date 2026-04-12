@@ -281,6 +281,16 @@ Admin gửi lệnh "Lock Device"
 
 ---
 
+## Kết Luận
+
+Finite State Machine (FSM) cung cấp nền tảng toán học chặt chẽ để mô hình hoá vòng đời thiết bị trong hệ thống MDM. Định nghĩa hình thức qua bộ 5 thành phần M = (Q, Σ, δ, q₀, F) của Hopcroft et al. (2006) không chỉ là công cụ lý thuyết mà còn là bản thiết kế trực tiếp ánh xạ thành schema cơ sở dữ liệu trong Fluxion: tập trạng thái Q tương ứng bảng `states`, hàm chuyển đổi δ tương ứng bảng `actions` với `from_state_id`/`to_state_id`, và trạng thái đầu `q₀` tương ứng policy `Idle` được gán khi thiết bị upload lần đầu.
+
+Mô hình Harel Statechart (1987) mở rộng FSM phẳng với khả năng phân cấp (hierarchical states), song song hoá (concurrent regions), và lịch sử trạng thái (history states). Tuy nhiên, sau phân tích yêu cầu nghiệp vụ, Fluxion chọn FSM phẳng (flat FSM) với 6 trạng thái và 12 hành động. Quyết định này phản ánh nguyên tắc YAGNI (You Aren't Gonna Need It): vòng đời thiết bị MDM trong phạm vi đồ án không có nhu cầu về trạng thái lồng nhau hay song song — mọi yêu cầu nghiệp vụ đều có thể biểu diễn đầy đủ bằng FSM phẳng với guard conditions tại tầng cơ sở dữ liệu.
+
+Đóng góp quan trọng nhất của module FSM trong Fluxion là cách triển khai dưới dạng **DB-driven FSM**: logic chuyển đổi không được hard-code trong ứng dụng mà được lưu trữ trong các bảng `states`, `actions`, `policies`, và `services`. Thiết kế này cho phép thay đổi cấu hình vòng đời thiết bị mà không cần deploy lại code, đồng thời tạo nền tảng cho kiểm tra tính nhất quán trạng thái (guard: `action.from_state_id == device.state_id`) tại runtime — một yêu cầu an toàn quan trọng trong hệ thống MDM quản lý thiết bị thực tế.
+
+---
+
 ## Tài Liệu Tham Khảo
 
 **[1]** Hopcroft, J. E., Motwani, R., & Ullman, J. D. (2006). *Introduction to Automata Theory, Languages, and Computation*, 3rd ed. Pearson.

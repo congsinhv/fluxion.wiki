@@ -289,3 +289,23 @@ sequenceDiagram
 | Status=Error | `ACTION_FAILED` | command_uuid, udid, error_chain |
 
 > **Source:** [Apple Device Management Documentation](https://developer.apple.com/documentation/devicemanagement)
+
+---
+
+## Kết Luận
+
+Command Pipeline của Fluxion được thiết kế theo **Choreography Saga** pattern với 3 lớp phân tách rõ ràng (BE, OEM, Event), loại bỏ hoàn toàn điểm điều phối tập trung (central orchestrator). Happy path gồm 6 bước từ GraphQL mutation đến AppSync subscription update, trong đó BE và OEM giao tiếp thuần túy qua SNS/SQS events — BE không bao giờ gọi trực tiếp vào OEM và ngược lại. Cấu trúc này đảm bảo tính độc lập giữa business logic và Apple MDM protocol, cho phép thay thế OEM layer (ví dụ: từ iOS sang Android) mà không ảnh hưởng BE.
+
+Ba failure paths được thiết kế bù đắp cho từng điểm thất bại: Device Timeout (cache TTL + periodic timeout-handler), APNS Error (error events qua SNS), và DLQ (maxReceiveCount=3 với recoverable/non-recoverable branching). Mọi failure path đều kết thúc bằng việc clear `assigned_action_id` trên device — đảm bảo device không bị kẹt ở trạng thái "busy" vĩnh viễn. Tính idempotency được đảm bảo qua `command_uuid` unique — duplicate SQS messages được xử lý an toàn.
+
+Cấu hình SQS (visibility timeout 30s, maxReceiveCount=3, DLQ riêng cho từng queue) cân bằng giữa at-least-once delivery và tránh duplicate processing. Bulk command flow sử dụng fan-out độc lập (mỗi device một message pipeline riêng), không có bulk transaction, đảm bảo partial success được xử lý gracefully thay vì fail toàn bộ batch.
+
+## Tài Liệu Tham Khảo
+
+[1] Garcia-Molina, H. & Salem, K. Sagas. ACM SIGMOD, 1987.
+
+[2] Hohpe, G. & Woolf, B. Enterprise Integration Patterns. Addison-Wesley, 2003.
+
+[3] AWS. Saga Pattern — Prescriptive Guidance. 2024.
+
+[4] Richardson, C. Microservices Patterns, Ch. 4 (Saga). Manning, 2018.

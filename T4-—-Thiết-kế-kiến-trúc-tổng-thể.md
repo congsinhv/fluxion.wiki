@@ -270,3 +270,23 @@ Dashboard (React) → AppSync WebSocket → subscribe onDeviceStateChange
       → AppSync pushes to all active subscriptions
         → Dashboard re-renders device card with new state
 ```
+
+---
+
+## Kết Luận
+
+Kiến trúc tổng thể Fluxion MDM được thiết kế theo mô hình **3 lớp phân tách nghiêm ngặt** (UI, BE, OEM), toàn bộ triển khai trên nền tảng serverless AWS. Nguyên tắc cốt lõi — BE chỉ biết DB, OEM chỉ biết 3rd party, giao tiếp qua SNS/SQS events — đảm bảo tính độc lập giữa các lớp và khả năng thay thế từng thành phần mà không ảnh hưởng toàn hệ thống. Mỗi lựa chọn công nghệ có lý do rõ ràng: AppSync cho real-time subscriptions, Lambda cho pay-per-use scaling, RDS Proxy cho connection pooling, và API Gateway làm điểm tập trung toàn bộ HTTPS traffic (loại bỏ NAT Gateway cho Lambda).
+
+Sơ đồ Component Diagram thể hiện 6 Lambda resolvers, 3 Lambda workers, 5 SQS queues, 1 SNS topic, và 1 OEM layer xử lý Apple MDM protocol. Deployment Diagram với 9 Terraform modules đảm bảo hạ tầng reproducible và có thể tái tạo hoàn toàn từ code. Các luồng dữ liệu chính (Command Flow, Checkin Events, Chat Flow, Real-time Subscription) được thiết kế theo Choreography Saga pattern — không có điểm điều phối tập trung (orchestrator), giảm thiểu single point of failure.
+
+Kiến trúc này cân bằng giữa độ phức tạp cần thiết để minh chứng Event-Driven Architecture và nguyên tắc KISS phù hợp với quy mô đồ án tốt nghiệp. Chi phí vận hành ước tính dưới $50/tháng cho fleet 100 thiết bị, đáp ứng NFR5 về Cost Efficiency.
+
+## Tài Liệu Tham Khảo
+
+[1] Bass, L., Clements, P., Kazman, R. Software Architecture in Practice, 4th ed. Addison-Wesley, 2021.
+
+[2] Richards, M. & Ford, N. Fundamentals of Software Architecture. O'Reilly, 2020.
+
+[3] AWS. Serverless Application Lens — Well-Architected Framework. 2023.
+
+[4] Richardson, C. Microservices Patterns. Manning, 2018.

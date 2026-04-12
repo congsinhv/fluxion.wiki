@@ -330,3 +330,42 @@ Device state:           policy_A (active)  ──────────→  po
 
 > **Nguyên tắc:** OEM không update DB. Mọi DB changes đi qua `checkin-handler` (BE).
 
+---
+
+### Tại Sao Chọn Flat FSM Thay Vì Harel Statechart
+
+Mặc dù nghiên cứu lý thuyết (xem [T3 — FSM và Harel Statechart](https://github.com/congsinhv/fluxion/wiki/T3-—-Finite-State-Machine-và-Harel-Statechart)) đã khảo sát Harel Statechart với các tính năng nâng cao (hierarchical states, parallel regions, history states), Fluxion chọn triển khai **Flat FSM với guard conditions** vì các lý do sau:
+
+1. **Quy mô đủ nhỏ**: DeviceFSM chỉ có 6 trạng thái — không cần phân cấp (hierarchy) hay vùng song song (parallel regions).
+2. **Nguyên tắc KISS**: Flat FSM đơn giản hơn đáng kể về mặt triển khai và bảo trì. Harel Statechart phù hợp cho hệ thống phức tạp hơn (>20 states, nested behaviors).
+3. **Guard conditions đủ mạnh**: Các điều kiện `is_not_busy`, `is_valid_transition`, `is_admin` đáp ứng toàn bộ logic kiểm soát chuyển trạng thái mà không cần cơ chế hierarchy.
+4. **DB-driven thay thế complexity**: Thay vì dùng statechart engine, DeviceFSM được biểu diễn hoàn toàn qua quan hệ giữa 3 bảng (states, policies, actions) trong PostgreSQL — linh hoạt hơn hardcoded transitions và dễ mở rộng qua dữ liệu thay vì code.
+
+---
+
+### Biểu Đồ Lớp — DeviceFSM (Class Diagram)
+
+![Biểu đồ lớp DeviceFSM](diagrams/class-diagram-device-fsm.png)
+
+*Hình: Biểu đồ lớp mô tả quan hệ giữa các thực thể trong DeviceFSM. Xanh dương = bảng cấu hình (Config), xanh lá = bảng lõi (Core), vàng = bảng giao dịch (Transactional), tím = kiểu liệt kê (Enum).*
+
+---
+
+## Kết Luận
+
+Thiết kế DeviceFSM của Fluxion thể hiện cách tiếp cận **DB-driven Flat FSM** — một giải pháp thực dụng cân bằng giữa đủ biểu đạt (expressiveness) và đủ đơn giản (simplicity) cho phạm vi đồ án. Sáu trạng thái (Idle → Registered → Enrolled → Active ⇄ Locked → Released) phủ toàn bộ vòng đời thiết bị iOS trong môi trường MDM doanh nghiệp. Tám transitions với guard conditions rõ ràng (`is_not_busy`, `is_valid_transition`, `is_admin`) đảm bảo tính nhất quán trạng thái mà không cần FSM library hay statechart engine riêng biệt.
+
+Điểm khác biệt cốt lõi là FSM không tồn tại như một class hay transition table độc lập — thay vào đó, toàn bộ logic chuyển trạng thái được mã hóa trong quan hệ giữa 3 bảng PostgreSQL (`states`, `policies`, `actions`). Cách tiếp cận này cho phép thêm/sửa transitions bằng SQL INSERT/UPDATE mà không cần deploy lại code, đồng thời bảng `milestones` cung cấp audit trail đầy đủ cho mọi state change.
+
+Quyết định chọn Flat FSM thay vì Harel Statechart phản ánh nguyên tắc KISS: với 6 trạng thái và không có nested behaviors, overhead của hierarchical statechart là không cần thiết. Guard conditions kết hợp với DB-driven approach cung cấp đủ sức mạnh để xử lý toàn bộ business logic của Fluxion MDM, bao gồm cả các internal transitions (send_message, lock_message) và wildcard transition (release từ bất kỳ state nào).
+
+## Tài Liệu Tham Khảo
+
+[1] Harel, D. Statecharts: A Visual Formalism for Complex Systems. Science of Computer Programming, 8(3), 231–274. 1987.
+
+[2] Hopcroft, J., Motwani, R., Ullman, J. Introduction to Automata Theory, Languages, and Computation, 3rd ed. Pearson, 2006.
+
+[3] Samek, M. Practical UML Statecharts in C/C++, 2nd ed. Newnes, 2008.
+
+[4] pytransitions. transitions — A lightweight state machine library for Python. GitHub, 2024.
+

@@ -299,6 +299,8 @@ Fluxion kết hợp Isolation Forest cho anomaly scoring và LLM function callin
 
 ### 7.2 Tổng Hợp Gap Analysis
 
+> **Lưu ý:** Fluxion là hệ thống nghiên cứu (research prototype) được phát triển trong khuôn khổ đồ án tốt nghiệp. Bảng so sánh dưới đây đánh giá về **phương pháp tiếp cận kiến trúc và công nghệ**, không phải về quy mô triển khai hay tính năng sản phẩm thương mại. Các giải pháp thương mại (Jamf Pro, Microsoft Intune) phục vụ hàng triệu thiết bị với đội ngũ phát triển hàng trăm kỹ sư, trong khi Fluxion hướng đến việc minh chứng tính khả thi của kiến trúc cloud-native hướng sự kiện trong bài toán MDM.
+
 | Gap | Jamf Pro | Intune | MicroMDM | Fleet | **Fluxion** |
 |-----|---------|--------|----------|-------|-------------|
 | Event-driven architecture | ❌ Monolith sync | ⚠️ Microservices, không EDA | ⚠️ Internal pub-sub | ⚠️ osquery events | ✅ **Full EDA** |

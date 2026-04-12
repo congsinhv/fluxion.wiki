@@ -170,3 +170,23 @@
 | `send_message` | notify | active | active *(internal)* | Gửi push message, không đổi state |
 | `lock_message` | lock_message | locked | locked *(internal)* | Gửi message hiển thị trên lock screen, không đổi state |
 | `release` | release | * *(any)* | released | Thu hồi thiết bị khỏi quản lý |
+
+---
+
+## Kết Luận
+
+Chương phân tích yêu cầu đã xác định đầy đủ phạm vi hệ thống Fluxion MDM thông qua 4 tác nhân (Admin, Operator, Device, System) và 5 nhóm yêu cầu chức năng (FR1–FR5) bao phủ toàn bộ vòng đời thiết bị, pipeline lệnh phân tán, dashboard thời gian thực, trợ lý NLP, và phân quyền RBAC. Ma trận mapping FR → Architecture Component làm rõ sự phân công trách nhiệm giữa các lớp: UI, AppSync, Lambda resolvers, SNS/SQS workers, và RDS.
+
+Sáu nhóm yêu cầu phi chức năng (NFR1–NFR6) thiết lập các ngưỡng định lượng cụ thể: API response < 200ms p95, command delivery < 5s, chatbot < 3s, đồng thời đặt nền móng cho các quyết định kiến trúc như SQS retry/DLQ, RDS Proxy, và Terraform Infrastructure as Code. Ma trận ưu tiên (Priority Matrix) xác định FR1 và FR2 là P0-Critical — hai nhóm yêu cầu nền tảng phải hoàn thành trước khi triển khai các tính năng phụ trợ.
+
+Kết quả phân tích này tạo cơ sở trực tiếp cho các chương thiết kế tiếp theo: DeviceFSM (FR1.2), Command Pipeline (FR2), GraphQL Schema (tất cả FR), và module NLP Chatbot (FR4). Toàn bộ 30 yêu cầu chức năng và 20 chỉ số phi chức năng đều có thể truy vết ngược về các use case cụ thể trong sơ đồ Use Case Diagram.
+
+## Tài Liệu Tham Khảo
+
+[1] IEEE. IEEE Recommended Practice for Software Requirements Specifications (IEEE 830). 1998.
+
+[2] Sommerville, I. Software Engineering, 10th ed. Pearson, 2015.
+
+[3] OWASP. API Security Top 10. 2023. https://owasp.org/API-Security/
+
+[4] AWS. Well-Architected Framework — Serverless Lens. 2023.

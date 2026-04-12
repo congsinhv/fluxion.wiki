@@ -337,3 +337,21 @@ device_tokens        → Apple MDM protocol: push_token, push_magic, unlock_toke
 - **Update frequency:** tokens update thường xuyên, device info update khi query, business data update khi action
 - **Security:** `device_tokens` chứa sensitive data (unlock_token)
 - **OEM independence:** Nếu đổi 3rd party (iOS → Android), chỉ thay `device_informations` + `device_tokens`, không đụng `devices`
+
+---
+
+## Kết Luận
+
+Schema cơ sở dữ liệu Fluxion MDM gồm **12 bảng** phân chia thành 3 nhóm chức năng với ranh giới rõ ràng. Nhóm **FSM Config** (services, states, policies, actions) mã hóa toàn bộ logic chuyển trạng thái thiết bị — đây là trái tim của DB-driven FSM, cho phép thay đổi transitions qua SQL mà không cần deploy lại code. Nhóm **Device Data** (devices, device_informations, device_tokens, action_executions, milestones) áp dụng nguyên tắc tách biệt Fluxion business data khỏi Apple MDM protocol data, tạo điều kiện cho OEM independence. Nhóm **User & Chat** (users, chat_sessions, chat_messages) hỗ trợ RBAC và conversation memory cho NLP chatbot.
+
+Các quyết định chuẩn hóa (normalization) đáng chú ý: `device_informations` và `device_tokens` là bảng riêng biệt (1-1 với devices) thay vì columns trong `devices` — phân tách tần suất cập nhật và nhóm quyền truy cập. `milestones` là append-only history table, không bao giờ UPDATE — đảm bảo audit trail bất biến. `action_executions.command_uuid` có UNIQUE constraint để match với Apple MDM CommandUUID, cho phép idempotent processing của duplicate SQS messages.
+
+Bộ indexes được thiết kế theo access patterns thực tế: partial index trên `action_executions(status)` chỉ index các records đang active (loại bỏ completed/failed), composite index trên `chat_messages(session_id, created_at)` tối ưu sliding window query. Schema đạt chuẩn 3NF cho tất cả bảng, sử dụng JSONB (`ext_fields`, `configuration`) cho dữ liệu semi-structured linh hoạt mà không phá vỡ normalization của core fields.
+
+## Tài Liệu Tham Khảo
+
+[1] Elmasri, R. & Navathe, S. Fundamentals of Database Systems, 7th ed. Pearson, 2015.
+
+[2] Date, C. J. An Introduction to Database Systems, 8th ed. Addison-Wesley, 2003.
+
+[3] PostgreSQL Documentation. https://www.postgresql.org/docs/16/

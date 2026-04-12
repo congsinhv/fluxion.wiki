@@ -205,6 +205,8 @@ CQRS và Event Sourcing thường đi cùng nhau nhưng là **hai pattern độc
 
 Fluxion hiện tại dùng CQRS mà **không có Event Sourcing**. Nếu cần full audit trail (lịch sử mọi command), có thể thêm event store sau — không ảnh hưởng command/query path hiện tại.
 
+> **Lưu ý quan trọng:** Fluxion áp dụng **nguyên tắc Tách biệt Lệnh-Truy vấn (Command-Query Separation — CQS)** tại tầng Lambda resolver, lấy cảm hứng từ CQRS pattern. Hệ thống sử dụng chung một cơ sở dữ liệu PostgreSQL (không có separate read model), do đó đây là **simplified CQS** chứ không phải CQRS đầy đủ theo định nghĩa của Fowler (2011). Việc áp dụng mức độ này phù hợp với nguyên tắc KISS và quy mô của đồ án tốt nghiệp.
+
 ---
 
 ### 2.16.8 Kết Luận

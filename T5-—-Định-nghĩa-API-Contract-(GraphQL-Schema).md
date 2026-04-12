@@ -453,3 +453,23 @@ Client → AppSync (with JWT header)
 **AppSync auth modes:**
 - `AMAZON_COGNITO_USER_POOLS` — UI requests (queries, mutations)
 - `AWS_IAM` — internal Lambda-to-AppSync (subscription triggers from `checkin-handler`)
+
+---
+
+## Kết Luận
+
+GraphQL Schema của Fluxion được thiết kế theo mô hình **CQRS mapping rõ ràng**: Queries ánh xạ vào read resolvers (device-resolver, platform-resolver, user-resolver), Mutations ánh xạ vào write resolvers (action-resolver, upload-resolver, chat-resolver, user-resolver), và Subscriptions được triggered nội bộ bởi checkin-handler qua IAM-only mutations. Bảy resolver Lambda có ranh giới trách nhiệm tách biệt, tránh cross-resolver dependencies và cho phép scale độc lập.
+
+Auth flow 2 lớp (Cognito JWT validation tại AppSync + RBAC check tại Lambda) đảm bảo defense-in-depth: AppSync reject request không có valid token trước khi Lambda được invoke, Lambda kiểm tra role claim trước khi thực thi mutation. Internal subscription trigger mutations (`notifyDeviceStateChanged`, `notifyActionExecutionUpdated`) được bảo vệ bằng `@aws_iam` — không có client nào có thể giả mạo subscription events từ bên ngoài.
+
+Error handling theo AppSync standard format (errorType + data) cung cấp 10 error codes có thể phân biệt (UNAUTHORIZED, FORBIDDEN, DEVICE_BUSY, INVALID_TRANSITION, v.v.) đủ để client xử lý gracefully từng loại lỗi. Schema sử dụng Connection pattern (DeviceConnection, UserConnection) cho pagination, AWSDateTime/AWSJSON cho scalar types chuẩn AppSync, và input types riêng biệt cho mutations — đảm bảo type safety và backward compatibility khi schema evolve.
+
+## Tài Liệu Tham Khảo
+
+[1] GraphQL Foundation. GraphQL Specification. 2021. https://spec.graphql.org/
+
+[2] AWS. AWS AppSync Developer Guide. 2024.
+
+[3] Buna, S. GraphQL in Action. Manning, 2021.
+
+[4] AWS. AppSync Security Best Practices. 2024.

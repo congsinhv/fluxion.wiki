@@ -294,6 +294,16 @@ CREATE TABLE chat_messages (
 
 ---
 
+## Kết Luận
+
+Nghiên cứu về Xử lý Ngôn Ngữ Tự Nhiên (Natural Language Processing — NLP) và Mô hình Ngôn Ngữ Lớn (Large Language Models — LLM) trong chương này cung cấp nền tảng lý thuyết từ kiến trúc Transformer (Vaswani et al., 2017) và học tập trong ngữ cảnh (In-Context Learning) của GPT-3 (Brown et al., 2020) đến các kỹ thuật nâng cao như Retrieval-Augmented Generation (RAG) và Function Calling. Sự phát triển từ NLP truyền thống (rule-based, ML-based) đến LLM-based approach đánh dấu bước chuyển mình quan trọng: thay vì xây dựng và duy trì taxonomy intent cố định, hệ thống có thể hiểu ngôn ngữ tự nhiên theo ngữ cảnh và thực thi hành động phức tạp thông qua cơ chế Tool Use / Function Calling.
+
+Cần lưu ý rằng module NLP Chatbot trong Fluxion được định vị là **ứng dụng LLM tăng cường công cụ (Tool-Augmented LLM Application)**, tập trung vào thiết kế prompt engineering, định nghĩa tool schema, và cơ chế an toàn (safety gate) — chứ không phải nghiên cứu NLP cơ bản. Đóng góp chính của module này nằm ở việc thiết kế system prompt chuyên biệt cho domain MDM, xây dựng 5 tool definitions cho phép LLM tương tác với hệ thống, và triển khai cơ chế xác nhận 2 bước (two-step confirmation) cho các lệnh nguy hiểm.
+
+Thách thức kỹ thuật chính được xác định là vấn đề ảo giác (hallucination) của LLM — nguy cơ nghiêm trọng trong bối cảnh quản lý thiết bị nơi một lệnh sai có thể khóa hàng trăm thiết bị. Giải pháp được chọn kết hợp ba lớp bảo vệ: (1) system prompt với role-binding rõ ràng ngăn LLM thực thi ngoài domain MDM, (2) cơ chế xác nhận hai bước yêu cầu admin phê duyệt trước khi thực thi lệnh nguy hiểm, và (3) kiểm tra quyền hạn (permission check) tại tầng GraphQL resolver — đảm bảo chatbot không thể vượt qua cơ chế phân quyền hiện có của hệ thống.
+
+---
+
 ## Tài Liệu Tham Khảo
 
 [1] Vaswani, A., et al. (2017). Attention Is All You Need. *NeurIPS*. arXiv:1706.03762.

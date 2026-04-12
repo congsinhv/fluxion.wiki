@@ -17,9 +17,11 @@ Tài liệu nghiên cứu và phân tích cho dự án Fluxion — Hệ thống 
 - [[T3 — CQRS Pattern]] — Command Query Responsibility Segregation
 - [[T3 — Finite State Machine và Harel Statechart]] — DeviceFSM, state diagram
 
-#### AI/ML (2.8–2.9)
-- [[T2 — Anomaly Detection trong IoT và MDM]] — Isolation Forest, feature engineering, pipeline
-- [[T3 — NLP và Large Language Models cho Trợ Lý Thông Minh]] — Transformer, function calling, chatbot design
+#### AI/ML (2.8)
+- [[T3 — NLP và Large Language Models cho Trợ Lý Thông Minh]] — Transformer, function calling, Tool-Augmented LLM
+
+#### Hướng Phát Triển Tương Lai
+- [[T2 — Anomaly Detection trong IoT và MDM]] — Isolation Forest, feature engineering (đã nghiên cứu, không triển khai trong phạm vi đồ án)
 
 #### Khảo Sát (2.10)
 - [[T3 — Khảo sát giải pháp MDM hiện có]] — Jamf Pro, Intune, MicroMDM, gap analysis

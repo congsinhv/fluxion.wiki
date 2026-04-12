@@ -251,6 +251,16 @@ Do không có ground truth labels, đánh giá sử dụng **synthetic anomaly i
 
 ---
 
+## Tổng Hợp
+
+Nghiên cứu này khảo sát bài toán phát hiện bất thường (Anomaly Detection) trong ngữ cảnh thiết bị IoT và hệ thống quản lý thiết bị di động (MDM), từ nền tảng lý thuyết của Chandola et al. (2009) đến các phương pháp học máy không giám sát phù hợp với môi trường triển khai thực tế. Qua quá trình phân tích, Isolation Forest (Liu et al., 2008) được xác định là lựa chọn phù hợp nhất cho Fluxion: thuật toán không yêu cầu nhãn dữ liệu (unsupervised), có độ phức tạp tuyến tính O(n log n), và đặc biệt hiệu quả với dữ liệu thưa thớt (sparse) — đặc trưng của telemetry thiết bị MDM nơi các bất thường thực sự rất hiếm so với hành vi bình thường.
+
+Bảy đặc trưng (features) được chọn lọc từ tín hiệu hành vi của thiết bị — bao gồm tần suất check-in, tỷ lệ thành công lệnh, số lần xác thực thất bại, số chuyển đổi trạng thái, và hệ số biến thiên khoảng cách check-in — tạo thành không gian đặc trưng đủ phong phú để phân biệt thiết bị hoạt động bình thường với các điểm bất thường dạng point anomaly và collective anomaly. Mô hình được triển khai dưới dạng Lambda function tích hợp vào pipeline sự kiện SNS/SQS của Fluxion, đảm bảo độ trễ phát hiện dưới 5 phút và khả năng mở rộng tự động (auto-scaling) theo quy mô fleet thiết bị.
+
+> **Lưu ý:** Module này đã được loại khỏi scope chính của đồ án tốt nghiệp do giới hạn thời gian triển khai và thiếu dữ liệu thực tế để huấn luyện và đánh giá mô hình. Nghiên cứu được giữ lại cho hướng phát triển tương lai — cụ thể là giai đoạn mở rộng sau khi hệ thống Fluxion có đủ dữ liệu vận hành thực tế từ production fleet.
+
+---
+
 ## Tài Liệu Tham Khảo
 
 [1] Chandola, V., Banerjee, A., Kumar, V. (2009). Anomaly detection: A survey. *ACM Computing Surveys*, 41(3), Article 15. https://dl.acm.org/doi/10.1145/1541880.1541882

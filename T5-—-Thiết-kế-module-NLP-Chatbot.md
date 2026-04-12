@@ -3,6 +3,8 @@
 > **Issue:** [#27 — Thiết kế module NLP Chatbot](https://github.com/congsinhv/fluxion/issues/27)
 > **Tuần:** 5 | **21/04 – 27/04/2026**
 
+> **Định vị module:** Module NLP Chatbot trong Fluxion được xây dựng như một **ứng dụng LLM tăng cường công cụ (Tool-Augmented LLM Application)**, tập trung vào prompt engineering, tool schema design, và safety mechanisms — không phải nghiên cứu NLP cơ bản. Đóng góp chính: system prompt chuyên biệt cho domain MDM, 5 tool definitions, cơ chế xác nhận 2 bước cho lệnh nguy hiểm.
+
 ---
 
 ## 3.20 Conversation Flow Diagrams
@@ -360,3 +362,33 @@ def execute_tool(tool_call, user):
 | Max tokens | 500 | MDM responses ngắn |
 | Tool choice | `auto` | LLM tự quyết định gọi tool hay trả text |
 | Streaming | Off (sync) | Response ngắn; sync đủ cho admin tooling |
+
+---
+
+### Biểu Đồ Lớp — Module NLP Chatbot (Class Diagram)
+
+![Biểu đồ lớp NLP Chatbot](diagrams/class-diagram-nlp-chatbot.png)
+
+*Hình: Biểu đồ lớp module NLP Chatbot. Xanh lá = handler chính (Entry point), xanh dương = bộ thực thi công cụ (Executor), tím = lớp trừu tượng (Abstract), vàng = công cụ cụ thể (Concrete Tool), đỏ = công cụ nguy hiểm yêu cầu xác nhận (Safety Gate).*
+
+---
+
+## Kết Luận
+
+Module NLP Chatbot của Fluxion được định vị là một **ứng dụng LLM tăng cường công cụ (Tool-Augmented LLM Application)** theo mô hình ReAct (Reasoning + Acting), không phải hệ thống NLP truyền thống. Đóng góp kỹ thuật tập trung vào 3 điểm: (1) system prompt chuyên biệt cho domain MDM với FSM state constraints và ngôn ngữ tự nhiên song ngữ Việt-Anh, (2) 5 tool definitions với schema rõ ràng bao phủ toàn bộ operations (query, get, command, history, stats), và (3) cơ chế xác nhận 2 bước (confirmed=false → user confirm → confirmed=true) đảm bảo không có command nào được thực thi mà không có sự đồng ý tường minh của người dùng.
+
+Safety gate thông qua `confirmed` parameter là thiết kế quan trọng nhất của module: LLM bắt buộc phải gọi `send_device_command` với `confirmed=false` trước, nhận lại `requiresConfirmation: true`, hiển thị summary cho user, và chỉ thực thi khi user xác nhận bằng ngôn ngữ tự nhiên. Cơ chế này được enforce tại Lambda layer (không chỉ ở prompt level), kết hợp với RBAC check (release chỉ admin) tạo thành defense-in-depth cho các lệnh nguy hiểm.
+
+Context management sử dụng sliding window 10 messages (~2000 tokens) đủ cho multi-turn conversation thông thường trong môi trường MDM. Quyết định chọn `gpt-4o-mini` với temperature=0.1 phản ánh ưu tiên deterministic tool calling over creativity — phù hợp cho admin tooling yêu cầu độ chính xác cao trong nhận dạng intent và gọi tool đúng tham số.
+
+## Tài Liệu Tham Khảo
+
+[1] Vaswani, A. et al. Attention Is All You Need. NeurIPS, 2017.
+
+[2] Schick, T. et al. Toolformer: Language Models Can Teach Themselves to Use Tools. NeurIPS, 2023.
+
+[3] Yao, S. et al. ReAct: Synergizing Reasoning and Acting in Language Models. ICLR, 2023.
+
+[4] OpenAI. Function Calling Documentation. 2024.
+
+[5] Patil, S. G. et al. Gorilla: Large Language Model Connected with Massive APIs. 2023.
