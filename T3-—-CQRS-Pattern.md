@@ -2,12 +2,13 @@
 
 > **Issue:** [#14 — Nghiên cứu CQRS Pattern](https://github.com/congsinhv/fluxion/issues/14)
 > **Tuần:** 3 | **07/04 – 13/04/2026**
+> **Numbering chính thức:** Mục 2.6 theo Master TOC ([[Chương 2|T2 — Chương 2 Cơ Sở Lý Thuyết (Kiến Trúc)]])
 
 ---
 
-## 2.16 CQRS Pattern và Ứng Dụng trong Fluxion MDM
+## 2.6 CQRS Pattern và Ứng Dụng trong Fluxion MDM
 
-### 2.16.1 Từ CQS Đến CQRS
+### 2.6.1 Từ CQS Đến CQRS
 
 **Command Query Separation (CQS)** được đề xuất bởi Bertrand Meyer trong *Object Oriented Software Construction* [5]. Nguyên tắc cốt lõi:
 - **Queries:** Trả về dữ liệu mà **không thay đổi trạng thái** (no side-effect)
@@ -27,7 +28,7 @@ Greg Young [6] nhấn mạnh tách biệt này cho phép tối ưu hoá và scal
 
 ---
 
-### 2.16.2 So Sánh CRUD Truyền Thống vs CQRS
+### 2.6.2 So Sánh CRUD Truyền Thống vs CQRS
 
 | Khía cạnh | CRUD truyền thống | CQRS |
 |-----------|------------------|------|
@@ -39,11 +40,11 @@ Greg Young [6] nhấn mạnh tách biệt này cho phép tối ưu hoá và scal
 | **Scaling** | Cả read/write cùng scale | Scale độc lập per path |
 | **Phù hợp cho** | MVP, app đơn giản | Domain phức tạp, tỉ lệ read:write lệch |
 
-*Bảng 2.10: So sánh CRUD và CQRS*
+*Bảng 2.6.1: So sánh CRUD và CQRS*
 
 ---
 
-### 2.16.3 Khi Nào Nên / Không Nên Dùng CQRS
+### 2.6.3 Khi Nào Nên / Không Nên Dùng CQRS
 
 **NÊN dùng khi [4][6]:**
 - Domain nghiệp vụ phức tạp — logic write khác biệt hoàn toàn so với logic read
@@ -61,7 +62,7 @@ Greg Young [6] nhấn mạnh tách biệt này cho phép tối ưu hoá và scal
 
 ---
 
-### 2.16.4 CQRS trong Kiến Trúc Fluxion
+### 2.6.4 CQRS trong Kiến Trúc Fluxion
 
 Fluxion sử dụng **simplified CQRS** — tách command/query path tại mức Lambda resolver, dùng chung một RDS PostgreSQL (không có separate read replica ở giai đoạn MVP).
 
@@ -113,13 +114,13 @@ AppSync subscription là real-time native — không cần Redis hay WebSocket s
 | AppSync subscriptions | Real-time mà không cần read model riêng |
 | Thêm subscriber mới vào SNS | Mở rộng command side không ảnh hưởng query side |
 
-*Bảng 2.11: Fluxion đặc điểm → lợi ích CQRS*
+*Bảng 2.6.2: Fluxion đặc điểm → lợi ích CQRS*
 
 ---
 
-### 2.16.5 CQRS + Saga: Tích Hợp với Command Pipeline
+### 2.6.5 CQRS + Saga: Tích Hợp với Command Pipeline
 
-Command side của CQRS là entry point của Choreography Saga (mục 2.5–2.15):
+Command side của CQRS là entry point của Choreography Saga (mục 2.5.1–2.5.11):
 
 ```
 [CQRS Command Side] → [Saga Trigger]
@@ -142,7 +143,7 @@ CQRS đảm bảo:
 
 ---
 
-### 2.16.6 Sơ Đồ CQRS Data Flow trong Fluxion
+### 2.6.6 Sơ Đồ CQRS Data Flow trong Fluxion
 
 ```mermaid
 flowchart TD
@@ -193,7 +194,7 @@ flowchart TD
 
 ---
 
-### 2.16.7 CQRS và Event Sourcing — Hai Pattern Bổ Sung
+### 2.6.7 CQRS và Event Sourcing — Hai Pattern Bổ Sung
 
 CQRS và Event Sourcing thường đi cùng nhau nhưng là **hai pattern độc lập** [7]:
 
@@ -209,7 +210,7 @@ Fluxion hiện tại dùng CQRS mà **không có Event Sourcing**. Nếu cần f
 
 ---
 
-### 2.16.8 Kết Luận
+### 2.6.8 Kết Luận
 
 CQRS là công cụ có mục đích — không phải giải pháp phổ quát. Fowler cảnh báo rõ về complexity risk [4]. Với Fluxion:
 

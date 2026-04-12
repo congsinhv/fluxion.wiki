@@ -2,12 +2,13 @@
 
 > **Issue:** [#15 — Nghiên cứu Finite State Machine (Harel Statechart)](https://github.com/congsinhv/fluxion/issues/15)
 > **Tuần:** 3 | **07/04 – 13/04/2026**
+> **Numbering chính thức:** Mục 2.7 theo Master TOC ([[Chương 2|T2 — Chương 2 Cơ Sở Lý Thuyết (Kiến Trúc)]])
 
 ---
 
-## 2.17 Finite State Machine (FSM)
+## 2.7.1 Finite State Machine (FSM)
 
-### 2.17.1 Định Nghĩa
+### 2.7.1.1 Định Nghĩa
 
 Finite State Machine (FSM) — hay còn gọi là *Finite Automaton* — là mô hình tính toán toán học mô tả hành vi của một hệ thống thông qua một tập hữu hạn các **trạng thái** (*states*), **chuyển đổi** (*transitions*), và **sự kiện kích hoạt** (*triggers/events*).
 
@@ -30,9 +31,9 @@ Trong kỹ thuật phần mềm, FSM được sử dụng rộng rãi để mô 
 - **Mealy Machine:** Output phụ thuộc vào cả trạng thái hiện tại *và* input
 - **Moore Machine:** Output chỉ phụ thuộc vào trạng thái hiện tại
 
-Fluxion DeviceFSM là **Moore Machine** — trạng thái của thiết bị xác định các hành động có thể thực hiện, không phụ thuộc vào input cụ thể tại thời điểm truy vấn.
+> **Áp dụng trong Fluxion:** Fluxion DeviceFSM là **Moore Machine** — trạng thái của thiết bị xác định các hành động có thể thực hiện, không phụ thuộc vào input cụ thể tại thời điểm truy vấn.
 
-### 2.17.2 Ưu Điểm FSM Cho Device Lifecycle
+### 2.7.1.2 Ưu Điểm FSM Cho Device Lifecycle
 
 | Thuộc tính | Mô tả | Lợi ích trong Fluxion |
 |-----------|-------|----------------------|
@@ -42,13 +43,13 @@ Fluxion DeviceFSM là **Moore Machine** — trạng thái của thiết bị xá
 | **Testable** | Có thể test từng transition độc lập | Unit test cho từng trigger rõ ràng |
 | **Guard conditions** | Chỉ cho phép transition khi điều kiện thoả mãn | Tránh `lock` thiết bị chưa `enrolled` |
 
-*Bảng 2.12: Ưu điểm FSM cho device lifecycle management*
+*Bảng 2.7.1: Ưu điểm FSM cho device lifecycle management*
 
 ---
 
-## 2.18 Harel Statechart
+## 2.7.2 Harel Statechart
 
-### 2.18.1 Giới Thiệu
+### 2.7.2.1 Giới Thiệu
 
 David Harel công bố *Statecharts: A Visual Formalism for Complex Systems* năm 1987 trên tạp chí *Science of Computer Programming* [5]. Statechart là mở rộng của FSM truyền thống với ba đặc điểm chính:
 
@@ -61,7 +62,7 @@ Thiết bị có thể ở nhiều "region" song song cùng lúc — ví dụ: r
 **3. Guard Conditions (Điều kiện bảo vệ)**
 Transitions chỉ xảy ra khi một biểu thức boolean (guard) là `true`. Ví dụ: transition `enroll_complete` chỉ valid khi `device.certificate_valid == true`.
 
-### 2.18.2 So Sánh FSM và Harel Statechart
+### 2.7.2.2 So Sánh FSM và Harel Statechart
 
 | Đặc điểm | FSM truyền thống | Harel Statechart |
 |-----------|-----------------|-----------------|
@@ -72,19 +73,19 @@ Transitions chỉ xảy ra khi một biểu thức boolean (guard) là `true`. V
 | **Complexity** | Tăng theo bình phương số states | Tăng tuyến tính nhờ hierarchy |
 | **Phù hợp cho** | Systems đơn giản, ít states | Systems phức tạp, nhiều states lồng nhau |
 
-*Bảng 2.13: So sánh FSM và Harel Statechart*
+*Bảng 2.7.2: So sánh FSM và Harel Statechart*
 
-### 2.18.3 Áp Dụng Trong Fluxion
+### 2.7.2.3 Áp Dụng Trong Fluxion
 
 DeviceFSM của Fluxion sử dụng FSM phẳng (*flat FSM*) với guard conditions — đủ để mô hình hoá 6 trạng thái thiết bị mà không cần độ phức tạp của full Statechart. Quyết định này tuân theo nguyên tắc KISS: Statechart mang lợi ích rõ ràng khi số lượng states và transitions tăng lên đáng kể.
 
-> **Quyết định triển khai:** Fluxion implement FSM theo hướng **DB-driven** — states và transitions được lưu trong database (bảng `state`, `policy`, `action`) thay vì hardcode trong code. Xem chi tiết schema tại mục 2.20.2.
+> **Quyết định triển khai:** Fluxion implement FSM theo hướng **DB-driven** — states và transitions được lưu trong database (bảng `state`, `policy`, `action`) thay vì hardcode trong code. Xem chi tiết schema tại mục 2.7.4.2.
 
 ---
 
-## 2.19 DeviceFSM Trong Fluxion
+## 2.7.3 DeviceFSM Trong Fluxion
 
-### 2.19.1 Định Nghĩa States
+### 2.7.3.1 Định Nghĩa States
 
 | State | Mô tả | Các action được phép |
 |-------|-------|---------------------|
@@ -95,9 +96,9 @@ DeviceFSM của Fluxion sử dụng FSM phẳng (*flat FSM*) với guard conditi
 | **Locked** | Bị khóa bởi admin (mất/trộm/vi phạm chính sách) | `Unlock`, `Lock Message`, `Release`, `Deregister` |
 | **Released** | Đã loại khỏi quản lý MDM | *(terminal — không có transition ra)* |
 
-*Bảng 2.14: DeviceFSM states trong Fluxion*
+*Bảng 2.7.3: DeviceFSM states trong Fluxion*
 
-### 2.19.2 Định Nghĩa Transitions (DB-Driven)
+### 2.7.3.2 Định Nghĩa Transitions (DB-Driven)
 
 Transitions **không hardcode trong code**. Chúng được biểu diễn implicit qua quan hệ giữa 3 bảng DB:
 
@@ -132,7 +133,7 @@ action.apply_policy_id ──→ policy.state_id ──→ state (destination)
 - `Send Message` và `Lock Message` là *internal transitions* — `apply_policy_id` trỏ về cùng state
 - Xem chi tiết schema tại [T5 — Thiết kế DeviceFSM](https://github.com/congsinhv/fluxion/wiki/T5-—-Thiết-kế-DeviceFSM) mục 3.18
 
-### 2.19.3 State Diagram
+### 2.7.3.3 State Diagram
 
 ```mermaid
 stateDiagram-v2
@@ -176,7 +177,7 @@ stateDiagram-v2
 
 *Hình 2.5: DeviceFSM state diagram trong Fluxion*
 
-### 2.19.4 Guard Conditions
+### 2.7.3.4 Guard Conditions
 
 Guard conditions đảm bảo transitions chỉ xảy ra khi điều kiện thoả mãn:
 
@@ -190,9 +191,9 @@ Guard conditions đảm bảo transitions chỉ xảy ra khi điều kiện tho�
 
 ---
 
-## 2.20 So Sánh Cách Triển Khai FSM
+## 2.7.4 So Sánh Cách Triển Khai FSM
 
-### 2.20.1 Custom Implementation vs Library
+### 2.7.4.1 Custom Implementation vs Library
 
 | | Custom FSM | Library (transitions) |
 |--|------------|----------------------|
@@ -204,9 +205,9 @@ Guard conditions đảm bảo transitions chỉ xảy ra khi điều kiện tho�
 | **Visualize** | Không | Có (graphviz export) |
 | **Phù hợp cho** | FSM đơn giản ≤3 states | FSM phức tạp ≥5 states |
 
-*Bảng 2.15: Custom FSM vs transitions library*
+*Bảng 2.7.4: Custom FSM vs transitions library*
 
-### 2.20.2 Python transitions Library *(Tham Khảo)*
+### 2.7.4.2 Python transitions Library *(Tham Khảo)*
 
 > ⚠️ **Fluxion không sử dụng thư viện này.** Mục này giữ lại như tham khảo học thuật. Implementation thực tế dùng **DB-driven FSM** — xem schema bên dưới.
 
@@ -219,7 +220,7 @@ Guard conditions đảm bảo transitions chỉ xảy ra khi điều kiện tho�
 **Ưu điểm:** Nhanh, ít boilerplate, visualize được.
 **Nhược điểm:** States hardcoded trong code — không linh hoạt khi cần quản lý qua UI hoặc đa tenant.
 
-### 2.20.3 DB-driven FSM (Fluxion Implementation)
+### 2.7.4.3 DB-driven FSM (Fluxion Implementation)
 
 Fluxion lưu trữ toàn bộ FSM definition trong database — states và transitions là dữ liệu, không phải code:
 
@@ -238,9 +239,9 @@ Fluxion lưu trữ toàn bộ FSM definition trong database — states và trans
 
 ---
 
-## 2.21 Tích Hợp Device State với action_executions
+## 2.7.5 Tích Hợp Device State với action_executions
 
-Device state (via `current_policy_id`) và action_executions FSM (command execution — mục 2.11) là **hai FSM độc lập** nhưng liên kết:
+Device state (via `current_policy_id`) và action_executions FSM (command execution — mục 2.5.7) là **hai FSM độc lập** nhưng liên kết:
 
 ```
 Admin gửi lệnh "Lock Device"
@@ -263,7 +264,7 @@ Admin gửi lệnh "Lock Device"
 
 ---
 
-## 2.22 Tổng Hợp: Ánh Xạ Lý Thuyết — Thực Tiễn
+## 2.7.6 Tổng Hợp: Ánh Xạ Lý Thuyết — Thực Tiễn
 
 | Khái niệm lý thuyết | Nguồn | Biểu hiện trong Fluxion |
 |---------------------|-------|------------------------|
@@ -277,7 +278,7 @@ Admin gửi lệnh "Lock Device"
 | DB-driven FSM | — | Transitions implicit qua `services` + `states` + `actions` + `policies` tables |
 | Multi-service | — | `services` table cho phép phân loại actions theo service type (Inventory, Postpaid) |
 
-*Bảng 2.16: Ánh xạ lý thuyết FSM — thực tiễn Fluxion*
+*Bảng 2.7.5: Ánh xạ lý thuyết FSM — thực tiễn Fluxion*
 
 ---
 
@@ -309,7 +310,7 @@ Mô hình Harel Statechart (1987) mở rộng FSM phẳng với khả năng phâ
 
 *Các câu hỏi đã được giải đáp:*
 
-1. **Notify transition** ✅ — `notify` là **internal transition**: gửi push notification đến device mà không thay đổi state. Chỉ cho phép khi `device.state == 'active'`. Đã thêm vào guard conditions (mục 2.19.4).
+1. **Notify transition** ✅ — `notify` là **internal transition**: gửi push notification đến device mà không thay đổi state. Chỉ cho phép khi `device.state == 'active'`. Đã thêm vào guard conditions (mục 2.7.3.4).
 
 2. **Concurrent states** ✅ — Khi device `locked`, admin **không được phép** push `notify`. Guard condition `device.state == 'active'` loại bỏ hoàn toàn trường hợp này — thiết bị bị lock là thiết bị mất/trộm/vi phạm, không cần gửi notification.
 

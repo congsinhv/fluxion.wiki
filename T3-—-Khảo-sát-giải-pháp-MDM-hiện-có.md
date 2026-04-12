@@ -3,23 +3,25 @@
 > **Issue:** [#16 — Khảo sát giải pháp MDM hiện có](https://github.com/congsinhv/fluxion/issues/16)
 > **Tuần:** 3 | **07/04 – 13/04/2026**
 
+> **Numbering chính thức:** Mục 2.9 theo Master TOC ([[Chương 2|T2 — Chương 2 Cơ Sở Lý Thuyết (Kiến Trúc)]])
+
 ---
 
-## 1. Giới Thiệu
+## 2.9.1 Giới Thiệu
 
 Chương này khảo sát và phân tích các giải pháp Mobile Device Management (MDM) tiêu biểu trên thị trường, từ đó xác định khoảng trống (*gap*) mà Fluxion hướng đến giải quyết. Ba giải pháp được chọn đại diện cho ba phân khúc: thương mại Apple-chuyên biệt (Jamf Pro), thương mại đa nền tảng (Microsoft Intune), và mã nguồn mở (MicroMDM). Ngoài ra, ba giải pháp bổ sung — Fleet, Mosyle, Kandji — được khảo sát ngắn gọn để mở rộng phổ so sánh.
 
 ---
 
-## 2. Jamf Pro
+## 2.9.2 Jamf Pro
 
-### 2.1 Tổng Quan
+### 2.9.2.1 Tổng Quan
 
 Jamf Pro (trước đây Casper Suite) là giải pháp MDM thương mại thống lĩnh thị trường Apple, được thành lập năm 2002 tại Eau Claire, Wisconsin. Tính đến 2024, Jamf quản lý hơn 33,2 triệu thiết bị trên 76.500+ tổ chức khách hàng, với doanh thu FY2024 đạt $627,4M (+11,9% YoY). Tháng 1/2026, Francisco Partners mua lại Jamf với giá $2,2 tỷ USD [1].
 
 **Thị trường mục tiêu:** Doanh nghiệp Apple-first, giáo dục (K-12 + đại học), y tế.
 
-### 2.2 Kiến Trúc
+### 2.9.2.2 Kiến Trúc
 
 Jamf Pro là ứng dụng web **monolithic** (Java/Tomcat servlet + MySQL). Ba mô hình triển khai:
 
@@ -31,7 +33,7 @@ Jamf Pro là ứng dụng web **monolithic** (Java/Tomcat servlet + MySQL). Ba m
 
 Tính năng mới nhất (Declarative Device Management / Blueprints, 2024) **chỉ khả dụng trên Cloud** — khách hàng on-premises bị loại khỏi roadmap này [2].
 
-### 2.3 Tính Năng Cốt Lõi
+### 2.9.2.3 Tính Năng Cốt Lõi
 
 - **Enrollment:** Full ADE/DEP qua Apple Business Manager; zero-touch PreStage enrollment
 - **Remote commands:** Lock, wipe, restart, Activation Lock, push configuration profiles
@@ -40,7 +42,7 @@ Tính năng mới nhất (Declarative Device Management / Blueprints, 2024) **ch
 - **App management:** VPP/ABM distribution; Self Service portal cho người dùng cuối
 - **DDM (2024+):** Blueprints — khai báo cấu hình thiết bị declarative, giảm polling overhead
 
-### 2.4 API
+### 2.9.2.4 API
 
 Jamf Pro có **hai hệ thống API song song** — đây là hạn chế đáng kể:
 
@@ -51,17 +53,17 @@ Jamf Pro có **hai hệ thống API song song** — đây là hạn chế đáng
 
 OAuth 2.0 Bearer token. **Không có GraphQL** trong Jamf Pro (GraphQL chỉ có trong Jamf Protect — sản phẩm riêng biệt) [3].
 
-### 2.5 Giám Sát Real-time
+### 2.9.2.5 Giám Sát Real-time
 
 Dashboard Jamf Pro là **inventory-centric** — Smart Groups cập nhật động theo tiêu chí inventory, nhưng không phải event-stream. Alerting qua webhook tới hệ thống bên ngoài. Giám sát real-time thực sự đòi hỏi Jamf Protect (add-on) hoặc SIEM bên thứ ba.
 
-### 2.6 Pricing
+### 2.9.2.6 Pricing
 
 - **Business:** ~$13,65/user/tháng (gồm Pro + Connect + Protect)
 - **Education:** iOS $9/device/năm, macOS $18/device/năm
 - **Enterprise:** Thương lượng riêng
 
-### 2.7 Điểm Mạnh và Hạn Chế
+### 2.9.2.7 Điểm Mạnh và Hạn Chế
 
 **Điểm mạnh:** Apple-native depth hàng đầu thị trường; 33M+ devices; Self Service portal; cộng đồng Jamf Nation lớn mạnh; 300+ integrations.
 
@@ -69,15 +71,15 @@ Dashboard Jamf Pro là **inventory-centric** — Smart Groups cập nhật độ
 
 ---
 
-## 3. Microsoft Intune
+## 2.9.3 Microsoft Intune
 
-### 3.1 Tổng Quan
+### 2.9.3.1 Tổng Quan
 
 Microsoft Intune là nền tảng Unified Endpoint Management (UEM) cloud-native, thuộc Microsoft Intune Suite và hệ sinh thái Microsoft 365. Intune là thành phần thực thi trong chiến lược Zero Trust của Microsoft: identity (Entra ID) + device compliance (Intune) + threat signal (Defender) + access control (Conditional Access) [4].
 
 **Thị trường mục tiêu:** Doanh nghiệp đã đầu tư vào hệ sinh thái Microsoft 365; fleet đa nền tảng với Windows chiếm ưu thế.
 
-### 3.2 Kiến Trúc
+### 2.9.3.2 Kiến Trúc
 
 - **Cloud-native PaaS** trên Azure; không yêu cầu hạ tầng on-premises
 - Xây dựng trên **Azure Service Fabric (ASF)** — ~29 clusters trên 3 regions
@@ -87,7 +89,7 @@ Microsoft Intune là nền tảng Unified Endpoint Management (UEM) cloud-native
 
 Intune là giải pháp duy nhất trong khảo sát có kiến trúc **microservices thực sự** ở cloud-level [5].
 
-### 3.3 Tính Năng Cốt Lõi
+### 2.9.3.3 Tính Năng Cốt Lõi
 
 | Tính năng | Chi tiết |
 |-----------|---------|
@@ -97,7 +99,7 @@ Intune là giải pháp duy nhất trong khảo sát có kiến trúc **microser
 | **Conditional Access** | Block/grant resource access theo device compliance + user risk |
 | **App management** | MAM (có/không enrollment), VPP/ABM app distribution |
 
-### 3.4 Hỗ Trợ Apple
+### 2.9.3.4 Hỗ Trợ Apple
 
 Intune hỗ trợ iOS/macOS qua ADE, APNS, VPP. Tuy nhiên, so với Jamf Pro, Intune có **khoảng cách đáng kể** trong quản lý Apple:
 - Không có zero-touch pre-stage package deployment
@@ -105,18 +107,18 @@ Intune hỗ trợ iOS/macOS qua ADE, APNS, VPP. Tuy nhiên, so với Jamf Pro, I
 - App catalog: ~9 managed titles (Jamf: 190+)
 - Policy apply latency: hàng giờ qua polling (Jamf: gần tức thì qua push) [6]
 
-### 3.5 API
+### 2.9.3.5 API
 
 Microsoft Graph API (`graph.microsoft.com/v1.0/` và `/beta/`) — **một surface API thống nhất** cho toàn bộ Intune operations. OAuth 2.0 qua Entra ID. REST/JSON. Rate-limited. Beta endpoints có thể breaking changes.
 
-### 3.6 Giám Sát Real-time
+### 2.9.3.6 Giám Sát Real-time
 
 - Admin Center dashboard: compliance overview, enrollment failures
 - Azure Monitor / Log Analytics: audit logs streaming (~30 phút lag); compliance reports tới 48h lag
 - KQL queries + Azure Monitor Workbooks cho custom dashboards
 - **Hạn chế:** Không phải true real-time — polling và log-shipping latency
 
-### 3.7 Pricing
+### 2.9.3.7 Pricing
 
 | Tier | Giá (USD/user/tháng) | Bao gồm trong |
 |------|----------------------|----------------|
@@ -124,7 +126,7 @@ Microsoft Graph API (`graph.microsoft.com/v1.0/` và `/beta/`) — **một surfa
 | Plan 2 (add-on) | +$4,00 | EMS E3 / M365 E3 (2025) |
 | Suite (add-on) | +$10,00 | M365 E3/E5 (2025) |
 
-### 3.8 Điểm Mạnh và Hạn Chế
+### 2.9.3.8 Điểm Mạnh và Hạn Chế
 
 **Điểm mạnh:** UEM đa nền tảng thực sự (Windows, iOS, Android, macOS, Linux); tích hợp sâu Entra ID + Defender + Sentinel; Graph API mạnh; scalability Azure-native; Zero Trust enablement.
 
@@ -132,9 +134,9 @@ Microsoft Graph API (`graph.microsoft.com/v1.0/` và `/beta/`) — **một surfa
 
 ---
 
-## 4. MicroMDM
+## 2.9.4 MicroMDM
 
-### 4.1 Tổng Quan
+### 2.9.4.1 Tổng Quan
 
 MicroMDM là server MDM mã nguồn mở viết bằng Go, thiết kế theo nguyên tắc API-first — không có GUI, toàn bộ quản lý qua REST API và webhooks [7].
 
@@ -147,24 +149,24 @@ MicroMDM là server MDM mã nguồn mở viết bằng Go, thiết kế theo ngu
 | Release mới nhất | v1.13.1 (10/2025) |
 | Trạng thái | **Maintenance mode** — ngừng phát triển tính năng mới; khuyến nghị chuyển sang NanoMDM |
 
-### 4.2 Kiến Trúc
+### 2.9.4.2 Kiến Trúc
 
 - **Monolithic Go binary** — single process xử lý tất cả MDM functions
 - **BoltDB** (embedded key-value) — giới hạn scalability, nguyên nhân chính cho việc viết lại NanoMDM
 - Internal pub-sub event queue cho MDM check-in events
 - Deployment: single binary + TLS cert + APNS cert; Docker image có sẵn
 
-### 4.3 Tính Năng
+### 2.9.4.3 Tính Năng
 
 Triển khai đầy đủ Apple MDM protocol: DEP enrollment, APNS push, command queue, profile installation, device info queries, SCEP. Hỗ trợ ~30+ MDM commands.
 
 **Không bao gồm:** compliance engine, software deployment (pkg/DMG), patch management, GUI dashboard, reporting UI. Tất cả phải tự xây dựng.
 
-### 4.4 API
+### 2.9.4.4 API
 
 REST API với Basic Auth. Webhook endpoint duy nhất nhận JSON payload cho mọi MDM event. Không có Swagger/OpenAPI docs. Companion tool **MDMDirector** cung cấp stateful profile management trên MicroMDM API.
 
-### 4.5 Điểm Mạnh và Hạn Chế
+### 2.9.4.5 Điểm Mạnh và Hạn Chế
 
 **Điểm mạnh:** Nhẹ (single binary); protocol-level access đầy đủ; giá trị giáo dục cao — reference implementation tốt nhất cho Apple MDM internals; tuỳ biến qua API + webhooks.
 
@@ -172,25 +174,25 @@ REST API với Basic Auth. Webhook endpoint duy nhất nhận JSON payload cho m
 
 ---
 
-## 5. Các Giải Pháp Bổ Sung
+## 2.9.5 Các Giải Pháp Bổ Sung
 
-### 5.1 Fleet (fleetdm.com)
+### 2.9.5.1 Fleet (fleetdm.com)
 
 MDM mã nguồn mở **đa nền tảng** (macOS/Windows/Linux) xây trên osquery + NanoMDM. ~6.000 GitHub stars, MIT license. Có GUI đầy đủ, GitOps support, vulnerability management, SQL-based device queries. Free self-hosted; paid Premium cho compliance nâng cao. **Giải pháp open-source toàn diện nhất hiện tại** [8].
 
-### 5.2 Mosyle
+### 2.9.5.2 Mosyle
 
 MDM SaaS **Apple-only**, thống lĩnh K-12 education (25.000+ trường, 47.000+ tổ chức). Pricing: ~$0,46/device/tháng (education), ~$1,00/device/tháng (business). GUI đầy đủ, zero-touch, web filtering, endpoint security tích hợp. Closed-source [9].
 
-### 5.3 Kandji
+### 2.9.5.3 Kandji
 
 MDM cloud **Apple-only** nhắm SMB/mid-market. ~200+ pre-built automations ("Blueprints"), UI trực quan, EDR add-on. Pricing: ~$1,60/device/tháng (iOS), ~$3,20/device/tháng (macOS). Không hỗ trợ Linux/Windows [10].
 
 ---
 
-## 6. Bảng So Sánh Tổng Hợp
+## 2.9.6 Bảng So Sánh Tổng Hợp
 
-### 6.1 So Sánh Kiến Trúc và Nền Tảng
+### 2.9.6.1 So Sánh Kiến Trúc và Nền Tảng
 
 | Tiêu chí | Jamf Pro | Microsoft Intune | MicroMDM | Fleet | Fluxion |
 |----------|---------|-----------------|----------|-------|---------|
@@ -200,9 +202,9 @@ MDM cloud **Apple-only** nhắm SMB/mid-market. ~200+ pre-built automations ("Bl
 | **Open-source** | Không | Không | Có (MIT) | Có (MIT) | **Có** |
 | **IaC support** | Không | Terraform provider (community) | Không | GitOps native | **Terraform-first (7 modules)** |
 
-*Bảng 1: So sánh kiến trúc và nền tảng*
+*Bảng 2.9.1: So sánh kiến trúc và nền tảng*
 
-### 6.2 So Sánh Tính Năng
+### 2.9.6.2 So Sánh Tính Năng
 
 | Tính năng | Jamf Pro | Intune | MicroMDM | Fleet | Fluxion |
 |-----------|---------|--------|----------|-------|---------|
@@ -215,9 +217,9 @@ MDM cloud **Apple-only** nhắm SMB/mid-market. ~200+ pre-built automations ("Bl
 | **NLP Chatbot** | ❌ | ❌ | ❌ | ❌ | ✅ **(LLM function calling)** |
 | **Dashboard GUI** | ✅ | ✅ | ❌ | ✅ | ✅ (React + Tailwind) |
 
-*Bảng 2: So sánh tính năng*
+*Bảng 2.9.2: So sánh tính năng*
 
-### 6.3 So Sánh API và Real-time
+### 2.9.6.3 So Sánh API và Real-time
 
 | Tiêu chí | Jamf Pro | Intune | MicroMDM | Fleet | Fluxion |
 |----------|---------|--------|----------|-------|---------|
@@ -226,9 +228,9 @@ MDM cloud **Apple-only** nhắm SMB/mid-market. ~200+ pre-built automations ("Bl
 | **Event architecture** | Không | Không | Pub-sub internal | osquery events | **EDA (SNS/SQS full)** |
 | **Command pipeline** | Synchronous APNS | Polling-based | Queue (simple) | osquery live query | **Choreography Saga (SQS)** |
 
-*Bảng 3: So sánh API và real-time capabilities*
+*Bảng 2.9.3: So sánh API và real-time capabilities*
 
-### 6.4 So Sánh Pricing
+### 2.9.6.4 So Sánh Pricing
 
 | Giải pháp | Mô hình | Chi phí ước tính |
 |-----------|---------|-----------------|
@@ -240,9 +242,9 @@ MDM cloud **Apple-only** nhắm SMB/mid-market. ~200+ pre-built automations ("Bl
 | Kandji | Per-device | ~$3,20/device/tháng (macOS) |
 | Fluxion | Open-source, self-hosted | **Chi phí vận hành AWS: ~$46–62/tháng (xem mục 6.5)** |
 
-*Bảng 4: So sánh pricing model*
+*Bảng 2.9.4: So sánh pricing model*
 
-### 6.5 Ước Tính Chi Phí Vận Hành AWS của Fluxion
+### 2.9.6.5 Ước Tính Chi Phí Vận Hành AWS của Fluxion
 
 Fluxion là **đồ án tốt nghiệp mã nguồn mở** — không có licensing fee hay mô hình pricing thương mại. Phần này ước tính **chi phí vận hành hạ tầng AWS** để so sánh tương đối với chi phí sử dụng các giải pháp thương mại.
 
@@ -260,7 +262,7 @@ Fluxion là **đồ án tốt nghiệp mã nguồn mở** — không có licensi
 | **Tổng (không gồm LLM)** | **~$46** | **~$50** | **~$62** |
 | **Chi phí/device/tháng** | **~$0,46** | **~$0,10** | **~$0,06** |
 
-*Bảng 4b: Ước tính chi phí vận hành AWS của Fluxion*
+*Bảng 2.9.4b: Ước tính chi phí vận hành AWS của Fluxion*
 
 **Nhận xét:**
 - RDS + ECS Fargate chiếm ~94% tổng chi phí ở quy mô nhỏ (100 devices) — đây là **chi phí cố định** (*fixed cost*). Lambda/SQS/AppSync gần như không đáng kể cho đến 10.000+ devices.
@@ -271,9 +273,9 @@ Fluxion là **đồ án tốt nghiệp mã nguồn mở** — không có licensi
 
 ---
 
-## 7. Phân Tích Gap — Vị Trí Của Fluxion
+## 2.9.7 Phân Tích Gap — Vị Trí Của Fluxion
 
-### 7.1 Các Khoảng Trống Được Xác Định
+### 2.9.7.1 Các Khoảng Trống Được Xác Định
 
 Từ khảo sát trên, bốn khoảng trống chính trong thị trường MDM hiện tại mà Fluxion hướng đến giải quyết:
 
@@ -297,7 +299,7 @@ Jamf Pro dashboard là inventory-centric (polling); Intune có lag 30 phút – 
 
 Fluxion kết hợp Isolation Forest cho anomaly scoring và LLM function calling cho trợ lý thông minh — hai module AI tạo ra giá trị nghiên cứu học thuật và thực tiễn vượt trội so với các giải pháp hiện tại.
 
-### 7.2 Tổng Hợp Gap Analysis
+### 2.9.7.2 Tổng Hợp Gap Analysis
 
 > **Lưu ý:** Fluxion là hệ thống nghiên cứu (research prototype) được phát triển trong khuôn khổ đồ án tốt nghiệp. Bảng so sánh dưới đây đánh giá về **phương pháp tiếp cận kiến trúc và công nghệ**, không phải về quy mô triển khai hay tính năng sản phẩm thương mại. Các giải pháp thương mại (Jamf Pro, Microsoft Intune) phục vụ hàng triệu thiết bị với đội ngũ phát triển hàng trăm kỹ sư, trong khi Fluxion hướng đến việc minh chứng tính khả thi của kiến trúc cloud-native hướng sự kiện trong bài toán MDM.
 
@@ -310,9 +312,9 @@ Fluxion kết hợp Isolation Forest cho anomaly scoring và LLM function callin
 | AI: NLP Chatbot | ❌ | ❌ | ❌ | ❌ | ✅ **LLM function calling** |
 | Developer-friendly (API-first) | ⚠️ Dual API | ✅ Graph API | ✅ API-only | ✅ REST + GitOps | ✅ **GraphQL (AppSync)** |
 
-*Bảng 5: Gap analysis — vị trí của Fluxion*
+*Bảng 2.9.5: Gap analysis — vị trí của Fluxion*
 
-### 7.3 Hạn Chế của Fluxion
+### 2.9.7.3 Hạn Chế của Fluxion
 
 Để đảm bảo tính khách quan, cần ghi nhận các hạn chế của Fluxion so với giải pháp thương mại:
 
@@ -326,7 +328,7 @@ Fluxion kết hợp Isolation Forest cho anomaly scoring và LLM function callin
 
 ---
 
-## 8. Kết Luận
+## 2.9.8 Kết Luận
 
 Khảo sát cho thấy thị trường MDM hiện tại phân hoá rõ ràng: Jamf Pro thống lĩnh Apple-only với depth vượt trội nhưng kiến trúc cũ; Intune mạnh về cross-platform và ecosystem Microsoft nhưng yếu về Apple depth và real-time; MicroMDM có giá trị giáo dục và protocol-level access nhưng đã EOL.
 

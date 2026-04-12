@@ -2,25 +2,23 @@
 
 > **Issue:** [#13 — Nghiên cứu Choreography-based Saga Pattern](https://github.com/congsinhv/fluxion/issues/13)
 > **Tuần:** 3 | **07/04 – 13/04/2026**
+> **Numbering chính thức:** Mục 2.5 theo Master TOC ([[Chương 2|T2 — Chương 2 Cơ Sở Lý Thuyết (Kiến Trúc)]])
 
 ---
 
-## 2.5 Vấn Đề Giao Dịch Phân Tán trong Microservices
+## 2.5.1 Vấn Đề Giao Dịch Phân Tán trong Microservices
 
 Trong các hệ thống monolithic truyền thống, các giao dịch ACID (Atomicity, Consistency, Isolation, Durability) được quản lý bởi một cơ sở dữ liệu duy nhất, đảm bảo tính toàn vẹn thông qua cơ chế khóa và rollback tự động. Tuy nhiên, khi chia tách ứng dụng thành microservices, mỗi dịch vụ quản lý cơ sở dữ liệu độc lập, làm cho giao dịch ACID xuyên dịch vụ trở nên không khả thi [3].
 
-Ví dụ trong Fluxion:
-1. `action-trigger` Lambda tạo command record trong RDS
-2. `ios-process-action` Lambda gửi APNS push đến thiết bị
-3. Nếu thiết bị không phản hồi, cần hoàn nguyên bước 1 và 2
+Không có cơ chế "rollback toàn cầu" trong hệ thống phân tán. Đây là vấn đề mà **Saga Pattern** giải quyết — cơ chế quản lý giao dịch dài, phân tán bằng chuỗi giao dịch cục bộ với *compensating transactions* [3].
 
-Không có cơ chế "rollback toàn cầu" giữa các Lambda và ECS service. Đây là vấn đề mà **Saga Pattern** giải quyết — cơ chế quản lý giao dịch dài, phân tán bằng chuỗi giao dịch cục bộ với *compensating transactions* [3].
+> **Áp dụng trong Fluxion:** `action-trigger` Lambda tạo command record trong RDS → `ios-process-action` Lambda gửi APNS push đến thiết bị → Nếu thiết bị không phản hồi, cần hoàn nguyên — không có cơ chế "rollback toàn cầu" giữa các Lambda và ECS service.
 
 ---
 
-## 2.6 Định Nghĩa Saga Pattern
+## 2.5.2 Định Nghĩa Saga Pattern
 
-### 2.6.1 Khái Niệm Ban Đầu (Garcia-Molina & Salem, 1987)
+### 2.5.2.1 Khái Niệm Ban Đầu (Garcia-Molina & Salem, 1987)
 
 Saga Pattern được đề xuất bởi Hector Garcia-Molina và Kenneth Salem tại ACM SIGMOD 1987 [1]. Các tác giả định nghĩa *Long Lived Transaction (LLT)* — giao dịch kéo dài giữ tài nguyên lâu, làm chậm các giao dịch khác.
 
@@ -28,7 +26,7 @@ Giải pháp: một saga là chuỗi giao dịch T₁, T₂, ..., Tₙ với đ�
 - **Hoặc** tất cả Tᵢ hoàn thành thành công
 - **Hoặc** chuỗi compensating transactions C₁...Cₖ được thực thi để hoàn nguyên
 
-### 2.6.2 Định Nghĩa Hiện Đại (Richardson, 2018)
+### 2.5.2.2 Định Nghĩa Hiện Đại (Richardson, 2018)
 
 Chris Richardson [3] định nghĩa lại Saga cho microservices cloud-native: chuỗi giao dịch cục bộ trong đó mỗi giao dịch **cập nhật dữ liệu của dịch vụ** và **xuất bản sự kiện** để kích hoạt bước tiếp theo. Nếu một bước thất bại, saga thực thi *compensating transactions* để hoàn nguyên.
 
@@ -39,7 +37,7 @@ Chris Richardson [3] định nghĩa lại Saga cho microservices cloud-native: c
 
 ---
 
-## 2.7 So Sánh Orchestration vs Choreography
+## 2.5.3 So Sánh Orchestration vs Choreography
 
 Saga có hai mô hình điều phối [3]:
 
@@ -53,16 +51,16 @@ Saga có hai mô hình điều phối [3]:
 | **Single Point of Failure** | Orchestrator là SPoF | Không có SPoF rõ ràng |
 | **Phù hợp serverless** | Không (cần coordinator dài hạn) | Có (event-driven, stateless) |
 
-*Bảng 2.5: So sánh Orchestration và Choreography-based Saga*
+*Bảng 2.5.1: So sánh Orchestration và Choreography-based Saga*
 
 ---
 
-## 2.8 Tại Sao Choreography Phù Hợp với Fluxion
+## 2.5.4 Tại Sao Choreography Phù Hợp với Fluxion
 
-### 2.8.1 Kiến Trúc Bất Đồng Bộ
+### 2.5.4.1 Kiến Trúc Bất Đồng Bộ
 Fluxion dùng SQS làm backbone pipeline lệnh — bản chất là bất đồng bộ. Không có orchestrator trung tâm; các dịch vụ trao đổi qua sự kiện, tương thích tự nhiên với choreography [3].
 
-### 2.8.2 Không Có Orchestrator Tập Trung
+### 2.5.4.2 Không Có Orchestrator Tập Trung
 Mỗi Lambda chỉ biết phần việc của mình:
 - `action-trigger` Lambda: nhận từ SQS, tạo record RDS, publish SNS
 - `ios-process-action` Lambda: nhận từ SQS, gửi APNS
@@ -70,17 +68,17 @@ Mỗi Lambda chỉ biết phần việc của mình:
 
 Không có dịch vụ nào "biết" toàn bộ flow.
 
-### 2.8.3 Loose Coupling và Độc Lập Triển Khai
+### 2.5.4.3 Loose Coupling và Độc Lập Triển Khai
 Choreography cho phép các dịch vụ phát triển và triển khai độc lập [3]. Thêm subscriber mới (ví dụ: `audit-logger`) vào `device-event-sns` không cần thay đổi bất kỳ dịch vụ hiện có nào.
 
-### 2.8.4 Phù Hợp với EDA
+### 2.5.4.4 Phù Hợp với EDA
 Fluxion đã dùng SNS/SQS theo EDA pattern (T2). Choreography là **mô hình giao tiếp tự nhiên** cho EDA [2] — mỗi service là event consumer + event producer.
 
 ---
 
-## 2.9 Command Pipeline Fluxion Như Một Choreography Saga
+## 2.5.5 Command Pipeline Fluxion Như Một Choreography Saga
 
-### 2.9.1 Ánh Xạ Các Bước Sang Saga Participants
+### 2.5.5.1 Ánh Xạ Các Bước Sang Saga Participants
 
 | Bước | Layer | Service | Giao dịch cục bộ | State sau bước | Sự kiện |
 |------|-------|---------|-----------------|----------------|---------|
@@ -94,9 +92,9 @@ Fluxion đã dùng SNS/SQS theo EDA pattern (T2). Choreography là **mô hình g
 
 > **Architecture note:** BE chỉ biết DB, OEM chỉ biết 3rd party (APNS + device). Giao tiếp qua SNS/SQS events. Xem chi tiết tại [T5 — Command Pipeline](https://github.com/congsinhv/fluxion/wiki/T5-—-Thiết-kế-Command-Pipeline-(Sequence-Diagram)) và [T4 — Kiến trúc tổng thể](https://github.com/congsinhv/fluxion/wiki/T4-—-Thiết-kế-kiến-trúc-tổng-thể).
 
-*Bảng 2.6: Ánh xạ command pipeline sang Choreography Saga participants*
+*Bảng 2.5.2: Ánh xạ command pipeline sang Choreography Saga participants*
 
-### 2.9.2 Schema: action_executions
+### 2.5.5.2 Schema: action_executions
 
 ```sql
 CREATE TABLE action_executions (
@@ -116,7 +114,7 @@ CREATE INDEX idx_ae_active_state ON action_executions(state)
     WHERE state NOT IN ('ACTION_COMPLETED', 'ACTION_FAILED');
 ```
 
-### 2.9.3 Idempotency
+### 2.5.5.3 Idempotency
 
 Vì SQS cung cấp *at-least-once delivery*, các giao dịch phải idempotent [3]:
 
@@ -132,9 +130,9 @@ WHERE id = 'exec-456' AND state = 'ACTION_SENT';
 
 ---
 
-## 2.10 Compensating Transactions và Chiến Lược Phục Hồi
+## 2.5.6 Compensating Transactions và Chiến Lược Phục Hồi
 
-### 2.10.1 Định Nghĩa
+### 2.5.6.1 Định Nghĩa
 
 Giao dịch bù trừ là giao dịch đảo ngược hiệu quả của giao dịch đã commit. Richardson [3] yêu cầu: **idempotent** và **retryable**.
 
@@ -142,7 +140,7 @@ Ví dụ:
 - Giao dịch ban đầu: `INSERT INTO action_executions (state='ACTION_PENDING')`
 - Compensating: `UPDATE action_executions SET state='ACTION_FAILED' WHERE id=... AND state IN ('ACTION_PENDING','ACTION_SENT')`
 
-### 2.10.2 Kịch Bản Thất Bại
+### 2.5.6.2 Kịch Bản Thất Bại
 
 **Kịch bản 1 — Device không phản hồi (timeout):**
 ```
@@ -165,7 +163,7 @@ T=1s:  ios-process-action: APNS returns 400 (BadDeviceToken)
 → UPDATE devices SET ext_fields=jsonb_set(ext_fields, '{invalid_token}', 'true')
 ```
 
-### 2.10.3 DLQ Retry Strategy
+### 2.5.6.3 DLQ Retry Strategy
 
 ```
 action-trigger-sqs
@@ -181,9 +179,9 @@ action-trigger-dlq
 
 ---
 
-## 2.11 Finite State Machine (FSM) Cho Trạng Thái Lệnh
+## 2.5.7 Finite State Machine (FSM) Cho Trạng Thái Lệnh
 
-### 2.11.1 Định Nghĩa Trạng Thái
+### 2.5.7.1 Định Nghĩa Trạng Thái
 
 | Trạng thái | Owner | Mô tả | Chuyển tiếp sang |
 |-----------|-------|-------|-----------------|
@@ -192,9 +190,9 @@ action-trigger-dlq
 | **ACTION_COMPLETED** | `checkin-ecs` | Device đã apply action, callback received | *(terminal)* |
 | **ACTION_FAILED** | Bất kỳ service | Lỗi ở bất kỳ bước — APNS error, timeout, device error | *(terminal)* |
 
-*Bảng 2.7: action_executions FSM states trong Fluxion*
+*Bảng 2.5.3: action_executions FSM states trong Fluxion*
 
-### 2.11.2 FSM State Diagram
+### 2.5.7.2 FSM State Diagram
 
 ```mermaid
 stateDiagram-v2
@@ -214,7 +212,7 @@ stateDiagram-v2
 
 ---
 
-## 2.12 Sequence Diagram: Choreography Saga Flow
+## 2.5.8 Sequence Diagram: Choreography Saga Flow
 
 ```mermaid
 sequenceDiagram
@@ -289,7 +287,7 @@ sequenceDiagram
 
 ---
 
-## 2.13 So Sánh Saga vs Two-Phase Commit (2PC)
+## 2.5.9 So Sánh Saga vs Two-Phase Commit (2PC)
 
 | Khía cạnh | Saga (Choreography) | Two-Phase Commit (2PC) |
 |-----------|--------------------|-----------------------|
@@ -302,7 +300,7 @@ sequenceDiagram
 | **Phù hợp serverless** | ✓ Rất tốt | ✗ Không phù hợp |
 | **Phù hợp async MDM** | ✓ Tối ưu | ✗ Không phù hợp |
 
-*Bảng 2.8: So sánh Saga Pattern và Two-Phase Commit*
+*Bảng 2.5.4: So sánh Saga Pattern và Two-Phase Commit*
 
 **Lý do 2PC không phù hợp cho Fluxion:**
 1. **Blocking nature:** 2PC khóa tài nguyên cho đến khi phase 2 hoàn thành. Device offline 30s → toàn bộ transaction bị block.
@@ -314,16 +312,16 @@ Garcia-Molina & Salem đã nhận thấy vấn đề này từ 1987 — Saga sin
 
 ---
 
-## 2.14 Lợi Ích và Thách Thức
+## 2.5.10 Lợi Ích và Thách Thức
 
-### 2.14.1 Lợi Ích
+### 2.5.10.1 Lợi Ích
 - **Loose coupling:** Mỗi service chỉ biết sự kiện của mình, không biết toàn bộ saga [3]
 - **Horizontal scalability:** Scale độc lập per service, không chờ orchestrator
 - **Natural EDA fit:** SNS/SQS là AWS-managed, không cần quản lý orchestrator thủ công
 - **Resilience:** DLQ, retry, timeout built-in trong AWS services [4]
 - **Eventual consistency:** Phù hợp MDM — không cần strong consistency tức thì
 
-### 2.14.2 Thách Thức
+### 2.5.10.2 Thách Thức
 - **Distributed tracing:** Debug flow phân tán khó hơn — cần AWS X-Ray với correlation ID [15]
 - **Compensating transaction design:** Phải thiết kế bù trừ cho từng bước; không tự động như ACID
 - **Eventual consistency anomalies:** Trong thời gian giữa các bước, dữ liệu có thể không nhất quán
@@ -331,7 +329,7 @@ Garcia-Molina & Salem đã nhận thấy vấn đề này từ 1987 — Saga sin
 
 ---
 
-## 2.15 Tổng Hợp: Ánh Xạ Lý Thuyết — Thực Tiễn Fluxion
+## 2.5.11 Tổng Hợp: Ánh Xạ Lý Thuyết — Thực Tiễn Fluxion
 
 | Khái niệm lý thuyết | Nguồn | Biểu hiện trong Fluxion |
 |---------------------|-------|------------------------|
@@ -344,7 +342,7 @@ Garcia-Molina & Salem đã nhận thấy vấn đề này từ 1987 — Saga sin
 | Circuit Breaker | Nygard [15] | Max retry count + ACTION_FAILED terminal state |
 | FSM | — | action_executions states: ACTION_PENDING→ACTION_SENT→ACTION_COMPLETED/ACTION_FAILED |
 
-*Bảng 2.9: Ánh xạ lý thuyết — thực tiễn Saga trong Fluxion*
+*Bảng 2.5.5: Ánh xạ lý thuyết — thực tiễn Saga trong Fluxion*
 
 ---
 

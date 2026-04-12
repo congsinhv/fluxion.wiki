@@ -3,11 +3,13 @@
 > **Issue:** [#19 — Nghiên cứu NLP và Large Language Models cho trợ lý thông minh](https://github.com/congsinhv/fluxion/issues/19)
 > **Tuần:** 3 | **07/04 – 13/04/2026**
 
+> **Numbering chính thức:** Mục 2.8 theo Master TOC ([[Chương 2|T2 — Chương 2 Cơ Sở Lý Thuyết (Kiến Trúc)]])
+
 ---
 
-## 2.14 Tổng Quan Xử Lý Ngôn Ngữ Tự Nhiên (NLP)
+## 2.8.1 Tổng Quan Xử Lý Ngôn Ngữ Tự Nhiên (NLP)
 
-### 2.14.1 Tokenization
+### 2.8.1.1 Tokenization
 
 Tokenization chuyển đổi văn bản thô thành các đơn vị rời rạc (*tokens*) cho mô hình xử lý. Ba mô hình chính [8]:
 
@@ -20,7 +22,7 @@ Tokenization chuyển đổi văn bản thô thành các đơn vị rời rạc 
 
 Phương pháp subword (BPE, WordPiece, SentencePiece) thống trị LLM hiện đại vì loại bỏ OOV tokens trong khi giữ độ dài chuỗi hợp lý [8].
 
-### 2.14.2 Nhận Dạng Ý Định (Intent Recognition)
+### 2.8.1.2 Nhận Dạng Ý Định (Intent Recognition)
 
 Xác định *mục tiêu ngữ nghĩa* đằng sau câu phát ngôn của người dùng. Ba thế hệ:
 
@@ -30,15 +32,15 @@ Xác định *mục tiêu ngữ nghĩa* đằng sau câu phát ngôn của ngư�
 
 **Cho chatbot MDM:** LLM-based là lựa chọn tối ưu — không gian lệnh rộng, paraphrases đa dạng, labeled data khan hiếm.
 
-### 2.14.3 Nhận Dạng Thực Thể (NER)
+### 2.8.1.3 Nhận Dạng Thực Thể (NER)
 
 Xác định và phân loại các entity spans (device ID, username, policy name) trong văn bản. Kiến trúc: sequence labeling với BIO tagging. Cho MDM: entity types tuỳ chỉnh — `DEVICE_ID`, `USERNAME`, `COMMAND` — cần few-shot prompting với domain examples [8].
 
 ---
 
-## 2.15 Large Language Models (LLMs)
+## 2.8.2 Large Language Models (LLMs)
 
-### 2.15.1 Kiến Trúc Transformer
+### 2.8.2.1 Kiến Trúc Transformer
 
 Vaswani et al. (2017) trong "Attention Is All You Need" thay thế RNN/CNN bằng kiến trúc hoàn toàn dựa trên attention [1]:
 
@@ -47,7 +49,7 @@ Vaswani et al. (2017) trong "Attention Is All You Need" thay thế RNN/CNN bằn
 - **Positional encoding:** Vectors hình sin được thêm vào vì attention không nhạy cảm thứ tự
 - **Song song hoá:** Khác RNN, xử lý toàn bộ chuỗi song song khi huấn luyện
 
-### 2.15.2 Tiến Hoá LLM
+### 2.8.2.2 Tiến Hoá LLM
 
 | Mô hình | Nghiên cứu | Năm | Đóng góp chính |
 |---------|-----------|-----|----------------|
@@ -56,13 +58,13 @@ Vaswani et al. (2017) trong "Attention Is All You Need" thay thế RNN/CNN bằn
 | Claude | Anthropic, Constitutional AI | 2022+ | RLHF + CAI; tập trung an toàn |
 | Llama 3 | Meta AI | 2024 | Open weights; 8B/70B/405B; cạnh tranh GPT-4 |
 
-### 2.15.3 Khả Năng Chính
+### 2.8.2.3 Khả Năng Chính
 
 - **In-context learning:** Mô hình suy luận task từ examples trong prompt mà không cần cập nhật trọng số [2]
 - **Few-shot learning:** 3–8 examples trong context đủ để chuyển giao hành vi task
 - **Instruction following:** Mô hình RLHF (InstructGPT → GPT-4) tuân thủ chỉ dẫn ngôn ngữ tự nhiên
 
-### 2.15.4 Hạn Chế
+### 2.8.2.4 Hạn Chế
 
 | Hạn chế | Mô tả | Giải pháp |
 |---------|-------|-----------|
@@ -71,7 +73,7 @@ Vaswani et al. (2017) trong "Attention Is All You Need" thay thế RNN/CNN bằn
 | **Latency** | API round-trip 0,5–5s | Streaming, mô hình nhỏ |
 | **Chi phí** | Tính theo token; tốn kém ở volume cao | Caching, mô hình nhỏ cho task đơn giản |
 
-### 2.15.5 So Sánh Mô Hình
+### 2.8.2.5 So Sánh Mô Hình
 
 | Mô hình | Provider | Context | Input ($/1M) | Output ($/1M) | Open Weights |
 |---------|---------|---------|-------------|--------------|-------------|
@@ -81,13 +83,13 @@ Vaswani et al. (2017) trong "Attention Is All You Need" thay thế RNN/CNN bằn
 | Claude 3.5 Haiku | Anthropic | 200K | $0,80 | $4,00 | Không |
 | Llama 3.1 70B | Meta | 128K | ~$0,90 | ~$0,90 | Có |
 
-*Bảng 2.10: So sánh LLM hiện tại (giá tham khảo, có thể thay đổi)*
+*Bảng 2.8.1: So sánh LLM hiện tại (giá tham khảo, có thể thay đổi)*
 
 ---
 
-## 2.16 Prompt Engineering
+## 2.8.3 Prompt Engineering
 
-### 2.16.1 System Prompts
+### 2.8.3.1 System Prompts
 
 Được inject trước user turns; định nghĩa vai trò, ràng buộc, format output:
 
@@ -100,15 +102,15 @@ Rules:
 - Respond in the same language as the user (Vietnamese or English).
 ```
 
-### 2.16.2 Few-Shot Learning
+### 2.8.3.2 Few-Shot Learning
 
 Cung cấp 3–8 cặp (input, output) trong context. Thực nghiệm cho thấy few-shot > zero-shot trên các task extraction có cấu trúc mà không cần fine-tuning.
 
-### 2.16.3 Chain-of-Thought (CoT)
+### 2.8.3.3 Chain-of-Thought (CoT)
 
 Wei et al. (2022) trong "Chain-of-Thought Prompting Elicits Reasoning" [3]: thêm bước suy luận trung gian (*intermediate reasoning steps*) vào exemplars kích hoạt suy luận từng bước trong output. Hiệu quả trên arithmetic, commonsense, symbolic reasoning. Xuất hiện ở mô hình > 100B tham số.
 
-### 2.16.4 ReAct Pattern
+### 2.8.3.4 ReAct Pattern
 
 Yao et al. (2023) "ReAct: Synergizing Reasoning and Acting" [4]: xen kẽ Thought → Action → Observation:
 
@@ -121,9 +123,9 @@ Vượt CoT-only 34% trên ALFWorld benchmark. Là tiền thân trực tiếp c�
 
 ---
 
-## 2.17 Function Calling / Tool Use
+## 2.8.4 Function Calling / Tool Use
 
-### 2.17.1 Khái Niệm
+### 2.8.4.1 Khái Niệm
 
 Thay vì sinh văn bản tự do, LLM sinh **đối tượng JSON có cấu trúc** chỉ định function nào cần gọi và với tham số gì. Hệ thống host thực thi call, trả kết quả; LLM format response cuối cùng.
 
@@ -132,7 +134,7 @@ User query → LLM nhận tool schemas → LLM output tool_call JSON
   → System thực thi → Kết quả trả về → LLM sinh answer cuối
 ```
 
-### 2.17.2 Định Dạng OpenAI
+### 2.8.4.2 Định Dạng OpenAI
 
 ```json
 {
@@ -155,20 +157,20 @@ User query → LLM nhận tool schemas → LLM output tool_call JSON
 
 `strict: true` (2024) đảm bảo output khớp schema chính xác — loại bỏ hallucinated parameters.
 
-### 2.17.3 Định Dạng Anthropic Claude
+### 2.8.4.3 Định Dạng Anthropic Claude
 
 Truyền qua `tools` array với `name`, `description`, `input_schema` (JSON Schema). Claude trả về `tool_use` content blocks; caller thực thi và trả `tool_result` blocks.
 
-### 2.17.4 Nghiên Cứu Nền Tảng
+### 2.8.4.4 Nghiên Cứu Nền Tảng
 
 - **Toolformer** — Schick et al. (2023) [5]: Self-supervised training về khi nào/cách gọi API. Chứng minh đầu tiên rằng LLM tự học tool use từ minimal demonstrations.
 - **Gorilla** — Patil et al. (2023) [6]: Fine-tuned LLaMA trên 1.600+ API schemas; vượt GPT-4 về API call accuracy; giới thiệu Retriever-Aware Training (RAT) giảm hallucination trong function arguments.
 
 ---
 
-## 2.18 Quản Lý Bộ Nhớ Hội Thoại (Conversation Memory)
+## 2.8.5 Quản Lý Bộ Nhớ Hội Thoại (Conversation Memory)
 
-### 2.18.1 Chiến Lược
+### 2.8.5.1 Chiến Lược
 
 | Chiến lược | Cơ chế | Ưu điểm | Nhược điểm |
 |-----------|--------|---------|------------|
@@ -177,11 +179,11 @@ Truyền qua `tools` array với `name`, `description`, `input_schema` (JSON Sch
 | **Summarization** | Nén turns cũ qua LLM | Giữ bản chất ngữ nghĩa | Summary mất chi tiết |
 | **RAG** | Truy xuất chunks liên quan từ vector store | Scale lớn; recall chính xác | Latency index; embedding cost |
 
-### 2.18.2 RAG (Retrieval-Augmented Generation)
+### 2.8.5.2 RAG (Retrieval-Augmented Generation)
 
 Lewis et al. (2020) [7]: Kết hợp bộ nhớ tham số (*parametric memory* — trọng số LLM) với bộ nhớ phi tham số (*non-parametric memory* — dense vector index). Retriever (DPR) truy xuất top-k passages; generator sinh conditioned trên query + passages.
 
-### 2.18.3 Chiến Lược Cho Fluxion MDM Chatbot
+### 2.8.5.3 Chiến Lược Cho Fluxion MDM Chatbot
 
 Chatbot MDM cần mang theo trong context:
 1. **Device inventory** — device ID, OS version, trạng thái (ngăn hallucinate device references)
@@ -193,9 +195,9 @@ Chatbot MDM cần mang theo trong context:
 
 ---
 
-## 2.19 Ứng Dụng trong Fluxion — Thiết Kế Chatbot MDM
+## 2.8.6 Ứng Dụng trong Fluxion — Thiết Kế Chatbot MDM
 
-### 2.19.1 Intent Mapping
+### 2.8.6.1 Intent Mapping
 
 | Intent (Tiếng Việt) | Entities | GraphQL Operation | Mức nguy hiểm |
 |---------------------|---------|-------------------|---------------|
@@ -211,9 +213,9 @@ Chatbot MDM cần mang theo trong context:
 | "thiết bị nào anomaly cao?" | threshold | query `anomalyAlerts(threshold)` | — |
 | "gửi profile cho thiết bị X" | device_id, profile_id | mutation `installProfile()` | — |
 
-*Bảng 2.11: Intent mapping cho Fluxion MDM chatbot*
+*Bảng 2.8.2: Intent mapping cho Fluxion MDM chatbot*
 
-### 2.19.2 Function Definitions (Tool Schema)
+### 2.8.6.2 Function Definitions (Tool Schema)
 
 6 tools được định nghĩa theo OpenAI JSON Schema format:
 
@@ -228,7 +230,7 @@ Chatbot MDM cần mang theo trong context:
 
 **Cơ chế an toàn:** `send_device_command` có field `confirmed: boolean`. Khi `confirmed=false`, Lambda short-circuit trả về confirmation prompt; chỉ thực thi khi user xác nhận rõ ràng và LLM gọi lại với `confirmed=true`.
 
-### 2.19.3 Lựa Chọn LLM Provider
+### 2.8.6.3 Lựa Chọn LLM Provider
 
 | Tiêu chí | GPT-4o mini | Claude 3.5 Haiku | Llama 3.3 70B (Bedrock) |
 |----------|------------|-----------------|------------------------|
@@ -239,11 +241,11 @@ Chatbot MDM cần mang theo trong context:
 | **Latency** | ~600ms p50 | ~500ms p50 | ~800ms–1,2s p50 |
 | **Chi phí thesis (~10K msgs)** | ~$0,20–0,50 | ~$1,20–2,00 | ~$0,80–1,20 |
 
-*Bảng 2.12: So sánh LLM provider cho Fluxion chatbot*
+*Bảng 2.8.3: So sánh LLM provider cho Fluxion chatbot*
 
 **Đề xuất:** **GPT-4o mini** — chi phí gần zero ở quy mô thesis, Vietnamese entity extraction tốt nhất, strict JSON schema enforcement. Có thể thay thế bằng Claude Haiku hoặc Llama 3 via Bedrock tuỳ ràng buộc.
 
-### 2.19.4 Luồng Xác Nhận Lệnh Nguy Hiểm
+### 2.8.6.4 Luồng Xác Nhận Lệnh Nguy Hiểm
 
 ```
 User: "xóa dữ liệu thiết bị abc-123"
@@ -257,7 +259,7 @@ User: "xóa dữ liệu thiết bị abc-123"
 
 **Phân quyền:** Lambda kiểm tra JWT role claim — `admin` cho wipe/release, `operator` cho lock/unlock. Mọi attempt được log vào PostgreSQL.
 
-### 2.19.5 Kiến Trúc trong Fluxion
+### 2.8.6.5 Kiến Trúc trong Fluxion
 
 ```
 [API Gateway POST /api/v1/chat]
