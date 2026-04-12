@@ -254,9 +254,10 @@ Xem chi tiết: **[[T2 — Microservices và Serverless Computing]]** (mục 2.7
 ---
 
 ## Sơ Đồ Tổng Quan Kiến Trúc Fluxion
-<img width="658" height="311" alt="image" src="https://github.com/user-attachments/assets/88c023b1-52be-4e22-b34a-032ef3cf91c9" />
 
-*Hình 2.1: Kiến trúc tổng quan hệ thống Fluxion MDM trên AWS*
+![Kiến trúc tổng thể Fluxion MDM](diagrams/fluxion-architecture-page1.png)
+
+*Hình 2.1: Kiến trúc tổng quan hệ thống Fluxion MDM trên AWS — chi tiết tại [[T4 — Thiết kế kiến trúc tổng thể]]*
 
 ---
 

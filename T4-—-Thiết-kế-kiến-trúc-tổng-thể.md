@@ -13,6 +13,12 @@
 
 Fluxion được thiết kế theo kiến trúc **100% serverless, event-driven** trên AWS, chia thành **3 lớp chính**: UI, BE (Backend), OEM (Original Equipment Manufacturer — 3rd party integration).
 
+![Kiến trúc tổng thể Fluxion MDM](diagrams/fluxion-architecture-page1.png)
+
+*Hình 3.2.1: Sơ đồ kiến trúc tổng thể hệ thống Fluxion MDM trên AWS. Biểu tượng AWS chính thức thể hiện các dịch vụ: Lambda (resolvers + workers), AppSync (GraphQL API), SQS/SNS (messaging), RDS (PostgreSQL), ElastiCache (Redis), API Gateway (OEM endpoint).*
+
+### Mermaid Diagram (tham khảo)
+
 ```mermaid
 graph TB
     subgraph "External"

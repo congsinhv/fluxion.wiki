@@ -160,7 +160,7 @@ Mô hình: **GraphQL Mutation → Resolver Lambda → SQS → Worker Lambda → 
 
 Cập nhật thời gian thực: **AppSync Subscription (WebSocket managed)**
 
-![Kiến trúc EDA Fluxion](https://github.com/user-attachments/assets/a461c17a-8ca0-44d7-934d-d990c0e76203)
+![Kiến trúc EDA Fluxion](diagrams/fluxion-architecture-page1.png)
 
 *Hình 2.2.1: Kiến trúc hướng sự kiện của hệ thống Fluxion MDM*
 
