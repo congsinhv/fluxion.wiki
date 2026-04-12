@@ -13,7 +13,7 @@
 
 ![Biểu đồ ca sử dụng Fluxion MDM](diagrams/use-case-diagram.png)
 
-*Hình 3.3.1: Biểu đồ ca sử dụng UML với 4 tác nhân (Admin, Operator, Device, System) và 20 ca sử dụng. Đỏ = chỉ Admin. Quan hệ «include» và «extend» thể hiện phụ thuộc giữa các ca sử dụng.*
+*Hình 3.3.1: Biểu đồ ca sử dụng UML với 4 tác nhân (Admin, Operator, Device, System) và 20 ca sử dụng. Đỏ = chỉ Admin (User Management). Operator có quyền tất cả device actions bao gồm release. Quan hệ «include» và «extend» thể hiện phụ thuộc giữa các ca sử dụng.*
 
 ### Mermaid Diagram (tham khảo)
 

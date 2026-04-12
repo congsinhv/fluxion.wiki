@@ -11,50 +11,38 @@
 
 ```mermaid
 stateDiagram-v2
-    [*] --> idle: device created
+    [*] --> idle : device created
 
-    idle --> registered: register_complete
-    idle --> active: enroll_complete
-    idle --> released: release
+    idle --> registered : register_complete
+    idle --> active : enroll_complete
+    idle --> released : release
 
-    registered --> enrolled: enroll_start
-    registered --> active: enroll_complete
-    registered --> released: release
+    registered --> enrolled : enroll_start
+    registered --> active : enroll_complete
+    registered --> released : release
 
-    enrolled --> active: enroll_complete
-    enrolled --> released: release
+    enrolled --> active : enroll_complete
+    enrolled --> released : release
 
-    active --> locked: lock
-    active --> active: send_message [internal]
-    active --> released: release
+    active --> locked : lock
+    active --> active : send_message
+    active --> released : release
 
-    locked --> active: unlock
-    locked --> locked: lock_message [internal]
-    locked --> released: release
+    locked --> active : unlock
+    locked --> locked : lock_message
+    locked --> released : release
 
     released --> [*]
-
-    note right of idle
-        Initial state
-        Device record created in DB
-    end note
-
-    note right of active
-        Normal operation
-        Actions: lock, send_message, release
-        (lock_message chỉ áp dụng khi state = locked)
-    end note
-
-    note right of locked
-        Admin-locked (lost/stolen/violation)
-        Actions: unlock, lock_message, release
-    end note
-
-    note right of released
-        Terminal state
-        No outgoing transitions
-    end note
 ```
+
+**Chú thích:**
+- **idle**: Trạng thái khởi tạo — device record được tạo trong DB
+- **registered**: Thiết bị đã đăng ký UDID + serial, chờ enrollment
+- **enrolled**: MDM profile đã upload, chờ certificate validation
+- **active**: Hoạt động bình thường — hỗ trợ: lock, send_message, release
+- **locked**: Thiết bị bị khóa — hỗ trợ: unlock, lock_message, release
+- **released**: Trạng thái kết thúc (terminal) — không có outgoing transitions
+- `send_message` và `lock_message` là **internal transitions** (không đổi state)
 
 
 
