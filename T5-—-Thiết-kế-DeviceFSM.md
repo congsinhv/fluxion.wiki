@@ -72,7 +72,7 @@ stateDiagram-v2
 | T5  | `unlock`            | locked                     | active              | `role ∈ {admin, operator}` AND `action.from_state_id == device.state_id` | Send APNS unlock command, update state, log audit                |
 | T6  | `send_message`      | active                     | active *(internal)* | `action.from_state_id == device.state_id`                                | Send APNS push message, **không đổi state**, log                 |
 | T7  | `lock_message`      | locked                     | locked *(internal)* | `action.from_state_id == device.state_id`                                | Send message hiển thị trên lock screen, **không đổi state**, log |
-| T8  | `release`           | * *(any)*                  | released            | `role == admin`                                                          | Unenroll device, clear profiles, update state, log audit         |
+| T8  | `release`           | * *(any)*                  | released            | `role ∈ {admin, operator}`                                               | Unenroll device, clear profiles, update state, log audit         |
 
 
 > **Lưu ý:** Transitions không hardcode trong code. Chúng được biểu diễn thông qua quan hệ giữa các bảng `state`, `action`, và `policy` trong database — xem mục 3.4.5.
@@ -86,7 +86,7 @@ stateDiagram-v2
 | ---------------------- | ---------------------------------------- | --------------------------------------------------------------------------------- |
 | `is_not_busy`          | tất cả actions                           | `device.assigned_action_id IS NULL` — reject nếu device đang có action pending    |
 | `is_valid_transition`  | tất cả actions                           | `action.from_state_id == device.state_id` — action chỉ valid từ đúng source state |
-| `is_admin`             | release                                  | `jwt.role == 'admin'`                                                             |
+| `is_admin_or_operator` | release                                  | `jwt.role IN ('admin', 'operator')`                                               |
 | `is_admin_or_operator` | lock, unlock, send_message, lock_message | `jwt.role IN ('admin', 'operator')`                                               |
 | `has_valid_cert`       | enroll_complete                          | Device certificate validated by SCEP                                              |
 | `not_released`         | tất cả (trừ từ released)                 | `device.state != 'released'`                                                      |
@@ -359,7 +359,7 @@ Mặc dù nghiên cứu lý thuyết (xem [T3 — FSM và Harel Statechart](http
 
 ## Kết Luận
 
-Thiết kế DeviceFSM của Fluxion thể hiện cách tiếp cận **DB-driven Flat FSM** — một giải pháp thực dụng cân bằng giữa đủ biểu đạt (expressiveness) và đủ đơn giản (simplicity) cho phạm vi đồ án. Sáu trạng thái (Idle → Registered → Enrolled → Active ⇄ Locked → Released) phủ toàn bộ vòng đời thiết bị iOS trong môi trường MDM doanh nghiệp. Tám transitions với guard conditions rõ ràng (`is_not_busy`, `is_valid_transition`, `is_admin`) đảm bảo tính nhất quán trạng thái mà không cần FSM library hay statechart engine riêng biệt.
+Thiết kế DeviceFSM của Fluxion thể hiện cách tiếp cận **DB-driven Flat FSM** — một giải pháp thực dụng cân bằng giữa đủ biểu đạt (expressiveness) và đủ đơn giản (simplicity) cho phạm vi đồ án. Sáu trạng thái (Idle → Registered → Enrolled → Active ⇄ Locked → Released) phủ toàn bộ vòng đời thiết bị iOS trong môi trường MDM doanh nghiệp. Tám transitions với guard conditions rõ ràng (`is_not_busy`, `is_valid_transition`, `is_admin_or_operator`) đảm bảo tính nhất quán trạng thái mà không cần FSM library hay statechart engine riêng biệt.
 
 Điểm khác biệt cốt lõi là FSM không tồn tại như một class hay transition table độc lập — thay vào đó, toàn bộ logic chuyển trạng thái được mã hóa trong quan hệ giữa 3 bảng PostgreSQL (`states`, `policies`, `actions`). Cách tiếp cận này cho phép thêm/sửa transitions bằng SQL INSERT/UPDATE mà không cần deploy lại code, đồng thời bảng `milestones` cung cấp audit trail đầy đủ cho mọi state change.
 

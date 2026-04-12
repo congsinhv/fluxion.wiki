@@ -11,8 +11,8 @@
 
 | Actor | Vai trò | Hành động chính |
 |-------|---------|----------------|
-| **Admin** | Quản trị viên cấp cao | Toàn quyền: release, quản lý user, cấu hình policy |
-| **Operator** | Quản trị viên vận hành | Lock, unlock, send message, query devices, dùng chatbot |
+| **Admin** | Quản trị viên cấp cao | Toàn quyền: quản lý user, cấu hình policy, tất cả device actions |
+| **Operator** | Quản trị viên vận hành | Lock, unlock, send message, release, query devices, dùng chatbot |
 | **Device** | Thiết bị iOS được quản lý | Check-in định kỳ, nhận lệnh qua APNS, báo cáo trạng thái, gửi callback |
 | **System** | Hệ thống tự động | Scheduled tasks, DLQ processing |
 
@@ -72,7 +72,7 @@
 | ID | Yêu cầu | Mô tả |
 |----|---------|-------|
 | FR5.1 | Authentication | Xác thực user qua AWS Cognito (email/password) |
-| FR5.2 | Role-based Access | 2 roles: Admin (toàn quyền), Operator (hạn chế release/user management) |
+| FR5.2 | Role-based Access | 2 roles: Admin (toàn quyền bao gồm quản lý user), Operator (tất cả device actions nhưng không quản lý user) |
 | FR5.3 | JWT Authorization | Mỗi API request mang JWT token; Lambda validate role trước thực thi |
 | FR5.4 | User Management | Admin tạo, sửa, vô hiệu hoá tài khoản user |
 

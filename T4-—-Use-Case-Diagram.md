@@ -94,7 +94,7 @@ graph LR
 | UC3 | Unlock Device | Admin, Operator | Gửi lệnh mở khóa; FSM: locked → active |
 | UC4 | Send Message | Admin, Operator | Gửi push message tới device; internal transition (state không đổi, chỉ khi active) |
 | UC5 | Lock Message | Admin, Operator | Gửi message hiển thị trên lock screen; internal transition (state không đổi, chỉ khi device `locked`) |
-| UC6 | Release Device | Admin | Thu hồi thiết bị; FSM: * → released (wildcard) |
+| UC6 | Release Device | Admin, Operator | Thu hồi thiết bị; FSM: * → released (wildcard) |
 | UC7 | Query Devices | Admin, Operator | Truy vấn danh sách thiết bị theo state, search, filter |
 | UC8 | View Device Detail | Admin, Operator | Xem thông tin chi tiết: serial, OS, state, history |
 
@@ -170,7 +170,7 @@ graph LR
 | UC3 Unlock | ✅ | ✅ | — | — |
 | UC4 Send Message | ✅ | ✅ | — | — |
 | UC5 Lock w/ Message | ✅ | ✅ | — | — |
-| UC6 Release | ✅ | — | — | — |
+| UC6 Release | ✅ | ✅ | — | — |
 | UC7 Query | ✅ | ✅ | — | — |
 | UC8 Detail | ✅ | ✅ | — | — |
 | UC9 Track Status | ✅ | ✅ | — | — |
@@ -190,9 +190,9 @@ graph LR
 
 ## Kết Luận
 
-Sơ đồ Use Case Diagram của Fluxion MDM bao phủ toàn diện 20 use cases phân bố trên 6 nhóm chức năng: Device Management (UC1–UC8), Command Pipeline (UC9–UC11), Dashboard (UC12–UC13), NLP Chatbot (UC14–UC15), User Management (UC16–UC17), và System Operations (UC18–UC20). Bốn tác nhân (Admin, Operator, Device, System) có ranh giới trách nhiệm rõ ràng — Admin có toàn quyền, Operator bị hạn chế ở các thao tác nguy hiểm (release, bulk commands, user management), Device chỉ tham gia UC18 (check-in callback), và System xử lý tự động retry/DLQ.
+Sơ đồ Use Case Diagram của Fluxion MDM bao phủ toàn diện 20 use cases phân bố trên 6 nhóm chức năng: Device Management (UC1–UC8), Command Pipeline (UC9–UC11), Dashboard (UC12–UC13), NLP Chatbot (UC14–UC15), User Management (UC16–UC17), và System Operations (UC18–UC20). Bốn tác nhân (Admin, Operator, Device, System) có ranh giới trách nhiệm rõ ràng — Admin có toàn quyền, Operator có quyền thực hiện tất cả device actions (bao gồm release) nhưng bị hạn chế ở bulk commands và user management, Device chỉ tham gia UC18 (check-in callback), và System xử lý tự động retry/DLQ.
 
-Ma trận Actor — Use Case Access (mục 3.13) ánh xạ trực tiếp từ yêu cầu phân quyền trong FR5 (RBAC), đảm bảo nguyên tắc least privilege: Operator không thể release thiết bị hay quản lý user, chỉ Admin mới thực hiện được các thao tác ảnh hưởng vĩnh viễn đến fleet. Use case UC14–UC15 (chatbot + confirmation) thể hiện cơ chế safety gate 2 bước — mọi command action đều yêu cầu xác nhận tường minh, ngăn ngừa thực thi nhầm lệnh qua giao diện ngôn ngữ tự nhiên.
+Ma trận Actor — Use Case Access (mục 3.13) ánh xạ trực tiếp từ yêu cầu phân quyền trong FR5 (RBAC), đảm bảo nguyên tắc least privilege: Operator không thể quản lý user, chỉ Admin mới thực hiện được quản trị tài khoản. Use case UC14–UC15 (chatbot + confirmation) thể hiện cơ chế safety gate 2 bước — mọi command action đều yêu cầu xác nhận tường minh, ngăn ngừa thực thi nhầm lệnh qua giao diện ngôn ngữ tự nhiên.
 
 Toàn bộ 20 use cases có thể truy vết ngược về các yêu cầu chức năng FR1–FR5 trong mục 3.2, đảm bảo độ phủ hoàn chỉnh (complete coverage) giữa phân tích yêu cầu và thiết kế use case. Hai use case mở rộng chi tiết (UC2 Lock Device, UC14 Chat Natural Language) minh họa các luồng chính và luồng ngoại lệ tiêu biểu của hệ thống.
 

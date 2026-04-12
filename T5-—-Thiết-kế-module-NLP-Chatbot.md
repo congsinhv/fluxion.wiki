@@ -71,7 +71,7 @@ Available states: idle, registered, enrolled, active, locked, released
 - unlock: Mở khóa (chỉ khi locked)
 - send_message: Gửi thông báo push (chỉ khi active)
 - lock_message: Gửi message lên lock screen (chỉ khi locked)
-- release: Thu hồi thiết bị (từ bất kỳ state, chỉ admin)
+- release: Thu hồi thiết bị (từ bất kỳ state, admin hoặc operator)
 
 ## Rules
 1. ALL command actions require explicit user confirmation before execution.
@@ -208,10 +208,10 @@ Mọi command action → confirmed=false (bắt buộc gọi trước)
 | unlock | ✅ | ✅ |
 | send_message | ✅ | ✅ |
 | lock_message | ✅ | ✅ |
-| release | ✅ | ❌ |
+| release | ✅ | ✅ |
 
 Lambda kiểm tra JWT `role` claim **trước** mọi command execution. Nếu unauthorized:
-- Return error: `UNAUTHORIZED — release requires admin role`
+- Return error: `UNAUTHORIZED — action requires appropriate role`
 - LLM thông báo user: "Bạn không có quyền thực hiện lệnh này"
 
 ### 3.5.4.3 Audit Logging
@@ -327,8 +327,9 @@ def execute_tool(tool_call, user):
                     "summary": f"{args['command']} device {args['device_id']}"}
 
         # Check role authorization
-        if args["command"] == "release" and user.role != "admin":
-            return {"error": "UNAUTHORIZED", "message": "release requires admin role"}
+        # Role check: all commands require admin or operator
+        if user.role not in ("admin", "operator"):
+            return {"error": "UNAUTHORIZED", "message": "requires admin or operator role"}
 
         # Dispatch via AppSync mutation (internal)
         return appsync_client.mutate(
@@ -381,7 +382,7 @@ def execute_tool(tool_call, user):
 
 Module NLP Chatbot của Fluxion được định vị là một **ứng dụng LLM tăng cường công cụ (Tool-Augmented LLM Application)** theo mô hình ReAct (Reasoning + Acting), không phải hệ thống NLP truyền thống. Đóng góp kỹ thuật tập trung vào 3 điểm: (1) system prompt chuyên biệt cho domain MDM với FSM state constraints và ngôn ngữ tự nhiên song ngữ Việt-Anh, (2) 5 tool definitions với schema rõ ràng bao phủ toàn bộ operations (query, get, command, history, stats), và (3) cơ chế xác nhận 2 bước (confirmed=false → user confirm → confirmed=true) đảm bảo không có command nào được thực thi mà không có sự đồng ý tường minh của người dùng.
 
-Safety gate thông qua `confirmed` parameter là thiết kế quan trọng nhất của module: LLM bắt buộc phải gọi `send_device_command` với `confirmed=false` trước, nhận lại `requiresConfirmation: true`, hiển thị summary cho user, và chỉ thực thi khi user xác nhận bằng ngôn ngữ tự nhiên. Cơ chế này được enforce tại Lambda layer (không chỉ ở prompt level), kết hợp với RBAC check (release chỉ admin) tạo thành defense-in-depth cho các lệnh nguy hiểm.
+Safety gate thông qua `confirmed` parameter là thiết kế quan trọng nhất của module: LLM bắt buộc phải gọi `send_device_command` với `confirmed=false` trước, nhận lại `requiresConfirmation: true`, hiển thị summary cho user, và chỉ thực thi khi user xác nhận bằng ngôn ngữ tự nhiên. Cơ chế này được enforce tại Lambda layer (không chỉ ở prompt level), kết hợp với RBAC check tại Lambda layer tạo thành defense-in-depth cho các lệnh nguy hiểm.
 
 Context management sử dụng sliding window 10 messages (~2000 tokens) đủ cho multi-turn conversation thông thường trong môi trường MDM. Quyết định chọn `gpt-4o-mini` với temperature=0.1 phản ánh ưu tiên deterministic tool calling over creativity — phù hợp cho admin tooling yêu cầu độ chính xác cao trong nhận dạng intent và gọi tool đúng tham số.
 
