@@ -39,13 +39,13 @@ Chương này trình bày nền tảng lý thuyết cho hệ thống Fluxion MDM
 
 ### 2.1.1 Định Nghĩa MDM
 
-Mobile Device Management (MDM) là một giải pháp phần mềm cho phép các tổ chức giám sát, quản lý và bảo mật từ xa các thiết bị di động (smartphone, tablet, laptop) sử dụng trong môi trường doanh nghiệp [2][8]. MDM hoạt động theo mô hình client-server: một phần mềm agent hoặc management profile được cài đặt trên thiết bị, giao tiếp với máy chủ quản lý trung tâm thông qua giao thức bảo mật (HTTPS) để nhận chính sách, lệnh, và báo cáo trạng thái [9].
+Mobile Device Management (MDM) là một giải pháp phần mềm cho phép các tổ chức giám sát, quản lý và bảo mật từ xa các thiết bị di động (smartphone, tablet, laptop) sử dụng trong môi trường doanh nghiệp [2]. MDM hoạt động theo mô hình client-server: một phần mềm agent hoặc management profile được cài đặt trên thiết bị, giao tiếp với máy chủ quản lý trung tâm thông qua giao thức bảo mật (HTTPS) để nhận chính sách, lệnh, và báo cáo trạng thái [9].
 
 Theo Viện Tiêu chuẩn và Công nghệ Quốc gia Hoa Kỳ (NIST), MDM là thành phần trung tâm trong chiến lược bảo mật thiết bị di động doanh nghiệp, đảm nhiệm vai trò kiểm soát truy cập, thực thi chính sách, và ứng phó sự cố từ xa [2].
 
 ### 2.1.2 Lịch Sử Phát Triển: MDM → EMM → UEM
 
-Sự phát triển của quản lý thiết bị di động doanh nghiệp trải qua ba giai đoạn chính [8][9]:
+Sự phát triển của quản lý thiết bị di động doanh nghiệp trải qua ba giai đoạn chính [8][11]:
 
 | Giai đoạn | Thời kỳ | Đặc điểm | Ví dụ |
 |-----------|---------|----------|-------|
@@ -101,7 +101,7 @@ Trên hệ sinh thái Apple, khả năng quản lý MDM phụ thuộc trực ti�
 
 *Bảng 2.1: So sánh khả năng MDM theo chế độ giám sát [1]*
 
-Thiết bị supervised (được giám sát) — thường là thiết bị thuộc sở hữu doanh nghiệp, đăng ký qua ADE — cho phép MDM server kiểm soát toàn diện hơn, bao gồm các tính năng mà thiết bị unsupervised không hỗ trợ. Sự phân biệt này ảnh hưởng trực tiếp đến thiết kế hệ thống MDM khi xác định phạm vi lệnh khả dụng.
+Thiết bị supervised (được giám sát) — thường là thiết bị thuộc sở hữu doanh nghiệp, đăng ký qua ADE — cho phép MDM server kiểm soát toàn diện hơn, bao gồm các tính năng mà thiết bị unsupervised không hỗ trợ [1]. Sự phân biệt này ảnh hưởng trực tiếp đến thiết kế hệ thống MDM khi xác định phạm vi lệnh khả dụng.
 
 ### 2.1.5 Kiến Trúc Tổng Quan Hệ Thống MDM
 
@@ -122,7 +122,7 @@ Kênh giao tiếp bất đồng bộ để kích hoạt thiết bị check-in v�
 | Android | Firebase Cloud Messaging (FCM) | HTTPS, token-based |
 | Windows | Windows Push Notification Service (WNS) | HTTPS, OAuth-based |
 
-*Bảng 2.2: Kênh push notification theo nền tảng*
+*Bảng 2.2: Kênh push notification theo nền tảng [1][12][13]*
 
 **4. Cơ sở hạ tầng chứng chỉ số (Certificate Infrastructure)**
 MDM yêu cầu hạ tầng PKI (Public Key Infrastructure) cho xác thực hai chiều (mutual TLS): server certificate, client certificate (per-device), và push certificate (per-platform). Trên Apple, MDM server cần Apple Push Certificate từ Apple Push Certificates Portal [1].
@@ -295,6 +295,16 @@ Phần kiến trúc phần mềm (mục 2.2–2.4) tổng hợp bốn mô hình 
 [https://doi.org/10.1016/j.protcy.2013.12.005](https://doi.org/10.1016/j.protcy.2013.12.005)
 
 **[9]** Rhee, K., Jeon, W., & Won, D. (2012). Security Requirements of a Mobile Device Management System. *International Journal of Security and Its Applications*, 6(2), 353–358.
+[http://article.nadiapub.com/IJSIA/vol6_no2/49.pdf](http://article.nadiapub.com/IJSIA/vol6_no2/49.pdf)
 
 **[10]** Apple Inc. (2024). *Declarative Device Management*. Apple Developer Documentation.
-[https://developer.apple.com/documentation/devicemanagement/declarations](https://developer.apple.com/documentation/devicemanagement/declarations)
+[https://developer.apple.com/documentation/devicemanagement/declarative-management](https://developer.apple.com/documentation/devicemanagement/declarative-management)
+
+**[11]** Mobile Mentor. (2024). *MDM to EMM to UEM to Modern Management — What a Journey!*
+[https://www.mobile-mentor.com/insights/mdm-emm-uem-modern-management-journey/](https://www.mobile-mentor.com/insights/mdm-emm-uem-modern-management-journey/)
+
+**[12]** Google. (2024). *Firebase Cloud Messaging — About FCM Messages*. Firebase Documentation.
+[https://firebase.google.com/docs/cloud-messaging/concept-options](https://firebase.google.com/docs/cloud-messaging/concept-options)
+
+**[13]** Microsoft. (2024). *Windows Push Notification Services (WNS) Overview*. Microsoft Learn.
+[https://learn.microsoft.com/en-us/windows/apps/design/shell/tiles-and-notifications/windows-push-notification-services--wns--overview](https://learn.microsoft.com/en-us/windows/apps/design/shell/tiles-and-notifications/windows-push-notification-services--wns--overview)
