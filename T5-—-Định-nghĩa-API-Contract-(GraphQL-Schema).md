@@ -3,9 +3,13 @@
 > **Issue:** [#28 — Định nghĩa API Contract (GraphQL Schema)](https://github.com/congsinhv/fluxion/issues/28)
 > **Tuần:** 5 | **21/04 – 27/04/2026**
 
+> **Numbering chính thức:** Mục 3.8 theo Master TOC
+
 ---
 
-## 3.35 Overview
+## 3.8 Định Nghĩa API Contract (GraphQL Schema)
+
+## 3.8.1 Overview
 
 Fluxion sử dụng **AWS AppSync** làm unified GraphQL API. Mọi giao tiếp giữa UI ↔ BE đi qua AppSync — bao gồm cả chatbot (không có REST endpoint riêng).
 
@@ -18,9 +22,9 @@ Fluxion sử dụng **AWS AppSync** làm unified GraphQL API. Mọi giao tiếp 
 
 ---
 
-## 3.36 GraphQL Schema
+## 3.8.2 GraphQL Schema
 
-### Enums
+### 3.8.2.1 Enums
 
 ```graphql
 enum UserRole {
@@ -41,7 +45,7 @@ enum ChatMessageRole {
 }
 ```
 
-### Types
+### 3.8.2.2 Types
 
 ```graphql
 # ─── State / Policy / Action (config) ─────────────────
@@ -249,7 +253,7 @@ type BulkActionError {
 }
 ```
 
-### Inputs
+### 3.8.2.3 Inputs
 
 ```graphql
 input DeviceFilter {
@@ -296,7 +300,7 @@ input UpdateUserInput {
 }
 ```
 
-### Queries
+### 3.8.2.4 Queries
 
 ```graphql
 type Query {
@@ -339,7 +343,7 @@ type Query {
 }
 ```
 
-### Mutations
+### 3.8.2.5 Mutations
 
 ```graphql
 type Mutation {
@@ -359,7 +363,7 @@ type Mutation {
 }
 ```
 
-### Subscriptions
+### 3.8.2.6 Subscriptions
 
 ```graphql
 type Subscription {
@@ -383,7 +387,7 @@ extend type Mutation {
 
 ---
 
-## 3.37 Resolver Mapping
+## 3.8.3 Resolver Mapping
 
 | Resolver | Queries | Mutations | Auth |
 |----------|---------|-----------|------|
@@ -397,7 +401,7 @@ extend type Mutation {
 
 ---
 
-## 3.38 Error Codes
+## 3.8.4 Error Codes
 
 ```graphql
 # Error response format (AppSync standard)
@@ -428,7 +432,7 @@ extend type Mutation {
 
 ---
 
-## 3.39 Auth Flow
+## 3.8.5 Auth Flow
 
 ```
 Client → Cognito (login) → JWT access token

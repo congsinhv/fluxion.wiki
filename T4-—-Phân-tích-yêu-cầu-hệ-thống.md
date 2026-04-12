@@ -1,11 +1,13 @@
 # Phân Tích Yêu Cầu Hệ Thống Fluxion MDM
 
+> **Numbering chính thức:** Mục 3.1 theo Master TOC
+
 > **Issue:** [#20 — Phân tích yêu cầu hệ thống (FR + NFR)](https://github.com/congsinhv/fluxion/issues/20)
 > **Tuần:** 4 | **14/04 – 20/04/2026**
 
 ---
 
-## 3.1 Actors (Tác Nhân)
+## 3.1.1 Actors (Tác Nhân)
 
 | Actor | Vai trò | Hành động chính |
 |-------|---------|----------------|
@@ -16,7 +18,7 @@
 
 ---
 
-## 3.2 Yêu Cầu Chức Năng (Functional Requirements)
+## 3.1.2 Yêu Cầu Chức Năng (Functional Requirements)
 
 ### FR1: Quản lý vòng đời thiết bị (Device Lifecycle Management)
 
@@ -76,7 +78,7 @@
 
 ---
 
-## 3.3 Yêu Cầu Phi Chức Năng (Non-Functional Requirements)
+## 3.1.3 Yêu Cầu Phi Chức Năng (Non-Functional Requirements)
 
 ### NFR1: Hiệu năng (Performance)
 
@@ -130,26 +132,26 @@
 
 | ID | Yêu cầu | Mô tả |
 |----|---------|-------|
-| NFR6.1 | Infrastructure as Code | Terraform 7 modules; toàn bộ hạ tầng reproducible |
+| NFR6.1 | Infrastructure as Code | Terraform 9 modules; toàn bộ hạ tầng reproducible |
 | NFR6.2 | CI/CD | GitHub Actions: lint → test → deploy |
 | NFR6.3 | Code structure | Monorepo; mỗi Lambda handler < 200 LOC |
 | NFR6.4 | Logging & Monitoring | CloudWatch Logs cho tất cả Lambda/ECS; CloudWatch Metrics cho alerting |
 
 ---
 
-## 3.4 Mapping FR → Architecture Components
+## 3.1.4 Mapping FR → Architecture Components
 
-| FR | Frontend (React) | AppSync | Lambda Resolvers | SNS/SQS | ECS | RDS | External |
-|----|-----------------|---------|-----------------|---------|-----|-----|----------|
-| **FR1** Device Lifecycle | Device list, detail views | Queries, Mutations, Subscriptions | device-resolver, action-resolver | action-trigger-sqs | checkin-ecs | devices, action_executions | APNS |
-| **FR2** Command Pipeline | Command status UI | Mutations (sendCommand) | action-resolver → action-trigger | SNS fan-out → SQS | checkin-ecs (callback) | action_executions | APNS |
+| FR | Frontend (React) | AppSync | Lambda Resolvers | SNS/SQS | Lambda Workers | RDS | External |
+|----|-----------------|---------|-----------------|---------|----------------|-----|----------|
+| **FR1** Device Lifecycle | Device list, detail views | Queries, Mutations, Subscriptions | device-resolver, action-resolver | action-trigger-sqs | checkin-handler | devices, action_executions | APNS |
+| **FR2** Command Pipeline | Command status UI | Mutations (sendCommand) | action-resolver → action-trigger | SNS fan-out → SQS | checkin-handler (callback) | action_executions | APNS |
 | **FR3** Dashboard | React + Tailwind | Subscriptions (onStateChange) | All resolvers | — | — | All tables | — |
 | **FR4** NLP Chatbot | Chat UI component | Mutation (sendChatMessage) | chat-handler Lambda | — | — | chat_sessions, chat_messages | LLM API (GPT-4o mini) |
 | **FR5** RBAC | Login, user management | Cognito authorizer | All (JWT validation) | — | — | users | AWS Cognito |
 
 ---
 
-## 3.5 Priority Matrix
+## 3.1.5 Priority Matrix
 
 | FR | Ưu tiên | Lý do |
 |----|---------|-------|
@@ -161,13 +163,13 @@
 
 ---
 
-## 3.6 Danh Sách Actions Trong Fluxion
+## 3.1.6 Danh Sách Actions Trong Fluxion
 
 | Action | FSM Trigger | Source State | Dest State | Mô tả |
 |--------|------------|-------------|-----------|-------|
 | `lock` | lock | active | locked | Khóa thiết bị |
 | `unlock` | unlock | locked | active | Mở khóa thiết bị |
-| `send_message` | notify | active | active *(internal)* | Gửi push message, không đổi state |
+| `send_message` | send_message | active | active *(internal)* | Gửi push message, không đổi state |
 | `lock_message` | lock_message | locked | locked *(internal)* | Gửi message hiển thị trên lock screen, không đổi state |
 | `release` | release | * *(any)* | released | Thu hồi thiết bị khỏi quản lý |
 

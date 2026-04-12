@@ -3,9 +3,13 @@
 > **Issue:** [#26 — Thiết kế cơ sở dữ liệu (ER Diagram)](https://github.com/congsinhv/fluxion/issues/26)
 > **Tuần:** 5 | **21/04 – 27/04/2026**
 
+> **Numbering chính thức:** Mục 3.6 theo Master TOC
+
 ---
 
-## 3.22 ER Diagram
+## 3.6 Thiết Kế Cơ Sở Dữ Liệu
+
+## 3.6.1 ER Diagram
 
 ```mermaid
 erDiagram
@@ -150,11 +154,11 @@ erDiagram
 
 ---
 
-## 3.23 Table Definitions
+## 3.6.2 Table Definitions
 
-### 3.23.1 FSM Tables (services/states/policies/actions)
+### 3.6.2.1 FSM Tables (services/states/policies/actions)
 
-Đã định nghĩa chi tiết trong [T5 — DeviceFSM](https://github.com/congsinhv/fluxion/wiki/T5-—-Thiết-kế-DeviceFSM) mục 3.18.
+Đã định nghĩa chi tiết trong [T5 — DeviceFSM](https://github.com/congsinhv/fluxion/wiki/T5-—-Thiết-kế-DeviceFSM) mục 3.4 (DB-driven FSM).
 
 | Table | Rows | Mô tả |
 |-------|------|-------|
@@ -164,7 +168,7 @@ erDiagram
 | `actions` | ~12 | Transitions implicit: `from_state_id` → `apply_policy_id` |
 | `milestones` | Growing | Device history — mỗi state change tạo 1 record |
 
-### 3.23.2 devices (Fluxion business data)
+### 3.6.2.2 devices (Fluxion business data)
 
 ```sql
 CREATE TABLE devices (
@@ -179,7 +183,7 @@ CREATE TABLE devices (
 
 **Chỉ chứa Fluxion business fields:** FSM state, policy, assigned action. Không chứa Apple MDM data.
 
-### 3.23.3 device_informations (Apple MDM query data)
+### 3.6.2.3 device_informations (Apple MDM query data)
 
 ```sql
 CREATE TABLE device_informations (
@@ -202,7 +206,7 @@ CREATE TABLE device_informations (
 
 **Data source:** Response từ `DeviceInformation` MDM command (server chủ động gửi command hỏi device).
 
-### 3.23.4 device_tokens (Apple MDM protocol tokens)
+### 3.6.2.4 device_tokens (Apple MDM protocol tokens)
 
 ```sql
 CREATE TABLE device_tokens (
@@ -221,7 +225,7 @@ CREATE TABLE device_tokens (
 
 **Event:** `DEVICE_TOKEN_UPDATE` → `checkin-handler` UPSERT.
 
-### 3.23.5 action_executions
+### 3.6.2.5 action_executions
 
 ```sql
 CREATE TABLE action_executions (
@@ -239,7 +243,7 @@ CREATE TABLE action_executions (
 
 **`command_uuid`**: unique ID gửi tới device trong MDM command. Device trả result kèm `CommandUUID` → OEM match và publish event → BE `checkin-handler` tìm `action_executions` by `command_uuid`.
 
-### 3.23.6 users
+### 3.6.2.6 users
 
 ```sql
 CREATE TABLE users (
@@ -254,7 +258,7 @@ CREATE TABLE users (
 );
 ```
 
-### 3.23.7 chat_sessions & chat_messages
+### 3.6.2.7 chat_sessions & chat_messages
 
 ```sql
 CREATE TABLE chat_sessions (
@@ -277,7 +281,7 @@ CREATE TABLE chat_messages (
 
 ---
 
-## 3.24 Indexes
+## 3.6.3 Indexes
 
 ```sql
 -- devices
@@ -307,7 +311,7 @@ CREATE INDEX idx_chat_messages_session ON chat_messages(session_id, created_at);
 
 ---
 
-## 3.25 Table Summary
+## 3.6.4 Table Summary
 
 | Table | Type | Separation | Growth |
 |-------|------|------------|--------|
@@ -324,7 +328,7 @@ CREATE INDEX idx_chat_messages_session ON chat_messages(session_id, created_at);
 | `chat_sessions` | Transactional | — | Slow |
 | `chat_messages` | Transactional | — | Medium |
 
-### Device Data Separation
+### 3.6.4.1 Device Data Separation
 
 ```
 devices              → Fluxion business: state, policy, assigned_action

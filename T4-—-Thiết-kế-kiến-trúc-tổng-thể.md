@@ -1,13 +1,15 @@
 # Thiết Kế Kiến Trúc Tổng Thể Fluxion MDM
 
+> **Numbering chính thức:** Mục 3.2 theo Master TOC
+
 > **Issue:** [#21 — Thiết kế kiến trúc tổng thể (Component Diagram)](https://github.com/congsinhv/fluxion/issues/21)
 > **Tuần:** 4 | **14/04 – 20/04/2026**
 
 ---
 
-## 3.7 Component Diagram
+## 3.2.1 Component Diagram
 
-### 3.7.1 Tổng Quan Kiến Trúc
+### 3.2.1.1 Tổng Quan Kiến Trúc
 
 Fluxion được thiết kế theo kiến trúc **100% serverless, event-driven** trên AWS, chia thành **3 lớp chính**: UI, BE (Backend), OEM (Original Equipment Manufacturer — 3rd party integration).
 
@@ -80,7 +82,7 @@ graph TB
     APPSYNC -->|subscription push| CLIENT
 ```
 
-### 3.7.2 3-Layer Architecture
+### 3.2.1.2 3-Layer Architecture
 
 | Layer | Responsibility | DB Access | 3rd Party Access |
 |-------|---------------|-----------|-----------------|
@@ -90,7 +92,7 @@ graph TB
 
 **Nguyên tắc:** BE chỉ biết DB. OEM chỉ biết 3rd party. Giao tiếp giữa BE ↔ OEM qua SNS/SQS events.
 
-### 3.7.3 Mô Tả Các Component
+### 3.2.1.3 Mô Tả Các Component
 
 #### UI Layer
 | Component | Công nghệ | Vai trò |
@@ -149,7 +151,7 @@ graph TB
 
 ---
 
-## 3.8 Deployment Diagram (AWS Infrastructure)
+## 3.2.2 Deployment Diagram (AWS Infrastructure)
 
 ```mermaid
 graph TB
@@ -189,7 +191,7 @@ graph TB
     LAMBDA_BE --> RDS_PRI
 ```
 
-### 3.8.1 Network Architecture
+### 3.2.2.1 Network Architecture
 
 | Zone | Components | Access |
 |------|-----------|--------|
@@ -198,7 +200,7 @@ graph TB
 | **Messaging** | SNS, SQS | AWS managed; VPC endpoint |
 | **Cache** | ElastiCache Redis / DynamoDB | VPC internal (Redis) or AWS managed (DynamoDB) |
 
-### 3.8.2 Terraform Modules
+### 3.2.2.2 Terraform Modules
 
 | Module | Resources |
 |--------|----------|
@@ -214,9 +216,9 @@ graph TB
 
 ---
 
-## 3.9 Luồng Dữ Liệu Chính
+## 3.2.3 Luồng Dữ Liệu Chính
 
-### 3.9.1 Command Flow (Lock Device)
+### 3.2.3.1 Command Flow (Lock Device)
 
 ```
 Admin → Dashboard → AppSync mutation executeAction(deviceId, actionId)
@@ -239,7 +241,7 @@ Admin → Dashboard → AppSync mutation executeAction(deviceId, actionId)
                             → AppSync subscription → Dashboard real-time update
 ```
 
-### 3.9.2 Checkin Events
+### 3.2.3.2 Checkin Events
 
 | Event | Source | checkin-handler Action |
 |-------|--------|----------------------|
@@ -248,7 +250,7 @@ Admin → Dashboard → AppSync mutation executeAction(deviceId, actionId)
 | `ACTION_COMPLETED` | Device Status=Acknowledged | UPDATE `action_executions` + `devices.current_policy_id` + INSERT `milestones` |
 | `ACTION_FAILED` | Device Status=Error | UPDATE `action_executions` → FAILED, clear `assigned_action_id` |
 
-### 3.9.3 Chat Flow
+### 3.2.3.3 Chat Flow
 
 ```
 Admin → Chat UI → AppSync mutation sendChatMessage(input)
@@ -260,7 +262,7 @@ Admin → Chat UI → AppSync mutation sendChatMessage(input)
             → return response to user via AppSync
 ```
 
-### 3.9.4 Real-time Subscription Flow
+### 3.2.3.4 Real-time Subscription Flow
 
 ```
 Dashboard (React) → AppSync WebSocket → subscribe onDeviceStateChange

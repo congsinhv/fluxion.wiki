@@ -1,11 +1,13 @@
 # Thiết Kế DeviceFSM (State Machine Diagram)
 
+> **Numbering chính thức:** Mục 3.4 theo Master TOC
+
 > **Issue:** [#24 — Thiết kế DeviceFSM](https://github.com/congsinhv/fluxion/issues/24)
 > **Tuần:** 5 | **21/04 – 27/04/2026**
 
 ---
 
-## 3.14 State Machine Diagram
+## 3.4.1 State Machine Diagram
 
 ```mermaid
 stateDiagram-v2
@@ -23,7 +25,6 @@ stateDiagram-v2
     enrolled --> released: release
 
     active --> locked: lock
-    active --> locked: lock_message
     active --> active: send_message [internal]
     active --> released: release
 
@@ -41,6 +42,7 @@ stateDiagram-v2
     note right of active
         Normal operation
         Actions: lock, send_message, release
+        (lock_message chỉ áp dụng khi state = locked)
     end note
 
     note right of locked
@@ -58,7 +60,7 @@ stateDiagram-v2
 
 ---
 
-## 3.15 Transition Table
+## 3.4.2 Transition Table
 
 
 | #   | Trigger             | Source                     | Destination         | Guard Condition                                                          | Action                                                           |
@@ -73,11 +75,11 @@ stateDiagram-v2
 | T8  | `release`           | * *(any)*                  | released            | `role == admin`                                                          | Unenroll device, clear profiles, update state, log audit         |
 
 
-> **Lưu ý:** Transitions không hardcode trong code. Chúng được biểu diễn thông qua quan hệ giữa các bảng `state`, `action`, và `policy` trong database — xem mục 3.18.
+> **Lưu ý:** Transitions không hardcode trong code. Chúng được biểu diễn thông qua quan hệ giữa các bảng `state`, `action`, và `policy` trong database — xem mục 3.4.5.
 
 ---
 
-## 3.16 Guard Conditions
+## 3.4.3 Guard Conditions
 
 
 | Guard                  | Áp dụng cho                              | Logic                                                                             |
@@ -98,7 +100,7 @@ stateDiagram-v2
 
 ---
 
-## 3.17 Actions (On-Enter / On-Exit)
+## 3.4.4 Actions (On-Enter / On-Exit)
 
 ### On-Enter Actions
 
@@ -123,7 +125,7 @@ stateDiagram-v2
 
 ---
 
-## 3.18 FSM Implementation — Implicit DB-Driven
+## 3.4.5 FSM Implementation — Implicit DB-Driven
 
 Theo wiki nghiên cứu ([T3 — FSM](https://github.com/congsinhv/fluxion/wiki/T3-—-Finite-State-Machine-và-Harel-Statechart)), Fluxion dùng **DB-driven FSM** — transitions được biểu diễn qua quan hệ giữa 3 bảng: `state`, `policy`, `action`. **Không có FSM class hay transition table riêng.**
 
@@ -233,6 +235,10 @@ INSERT INTO actions (name, action_type_id, from_state_id, apply_policy_id, servi
     ('Unlock', 6, 5, 4, 3),
     ('Send Message', 7, 4, 4, 3),
     ('Lock Message', 8, 5, 5, 3),
+    -- Release: wildcard — từ bất kỳ state nào (idle=1, registered=2, enrolled=3, active=4, locked=5)
+    ('Release', 9, 1, 6, 3),
+    ('Release', 9, 2, 6, 3),
+    ('Release', 9, 3, 6, 3),
     ('Release', 9, 4, 6, 3),
     ('Release', 9, 5, 6, 3),
     ('Deregister', 10, 4, 1, 3),
@@ -271,7 +277,7 @@ def validate_action(device, action_id):
 
 ---
 
-## 3.19 Action Execution Flow (Command Pipeline)
+## 3.4.6 Action Execution Flow (Command Pipeline)
 
 ### 3-Layer Flow
 
@@ -299,13 +305,13 @@ Xem sequence diagram chi tiết tại [T5 — Command Pipeline](https://github.c
 ### Hai FSM Liên Kết
 
 ```
-action_executions FSM:  ACTION_PENDING ──────────────→ ACTION_COMPLETED
-                                                            ↓ (trigger)
-Device state:           policy_A (active)  ──────────→  policy_B (locked)
+action_executions FSM:  ACTION_PENDING ──→ ACTION_SENT ──→ ACTION_COMPLETED
+                                                                ↓ (trigger)
+Device state:           policy_A (active)  ──────────────→  policy_B (locked)
                         via device.current_policy_id = action.apply_policy_id
 ```
 
-- **action_executions FSM**: theo dõi trạng thái **lệnh** (2 states + 1 fail)
+- **action_executions FSM**: theo dõi trạng thái **lệnh** (3 states: PENDING→SENT→COMPLETED, + FAILED)
 - **Device state**: theo dõi trạng thái **thiết bị** (implicit qua `current_policy_id → policy.state_id`)
 - Khi `checkin-handler` nhận `ACTION_COMPLETED` event → cập nhật `device.current_policy_id`
 
@@ -347,7 +353,7 @@ Mặc dù nghiên cứu lý thuyết (xem [T3 — FSM và Harel Statechart](http
 
 ![Biểu đồ lớp DeviceFSM](diagrams/class-diagram-device-fsm.png)
 
-*Hình: Biểu đồ lớp mô tả quan hệ giữa các thực thể trong DeviceFSM. Xanh dương = bảng cấu hình (Config), xanh lá = bảng lõi (Core), vàng = bảng giao dịch (Transactional), tím = kiểu liệt kê (Enum).*
+*Hình 3.4.1: Biểu đồ lớp mô tả quan hệ giữa các thực thể trong DeviceFSM. Xanh dương = bảng cấu hình (Config), xanh lá = bảng lõi (Core), vàng = bảng giao dịch (Transactional), tím = kiểu liệt kê (Enum).*
 
 ---
 

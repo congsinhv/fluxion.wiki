@@ -1,17 +1,19 @@
 # Use Case Diagram — Fluxion MDM
 
+> **Numbering chính thức:** Mục 3.3 theo Master TOC
+
 > **Issue:** [#22 — Vẽ Use Case Diagram](https://github.com/congsinhv/fluxion/issues/22)
 > **Tuần:** 4 | **14/04 – 20/04/2026**
 
 ---
 
-## 3.10 Use Case Diagram
+## 3.3.1 Use Case Diagram
 
 ### Biểu Đồ Ca Sử Dụng (UML)
 
 ![Biểu đồ ca sử dụng Fluxion MDM](diagrams/use-case-diagram.png)
 
-*Hình: Biểu đồ ca sử dụng UML với 4 tác nhân (Admin, Operator, Device, System) và 20 ca sử dụng. Đỏ = chỉ Admin. Quan hệ «include» và «extend» thể hiện phụ thuộc giữa các ca sử dụng.*
+*Hình 3.3.1: Biểu đồ ca sử dụng UML với 4 tác nhân (Admin, Operator, Device, System) và 20 ca sử dụng. Đỏ = chỉ Admin. Quan hệ «include» và «extend» thể hiện phụ thuộc giữa các ca sử dụng.*
 
 ### Mermaid Diagram (tham khảo)
 
@@ -81,7 +83,7 @@ graph LR
 
 ---
 
-## 3.11 Danh Sách Use Cases
+## 3.3.2 Danh Sách Use Cases
 
 ### Device Management
 
@@ -129,13 +131,13 @@ graph LR
 
 | UC | Tên | Actor(s) | Mô tả |
 |----|-----|---------|-------|
-| UC18 | Process Device Check-in | Device | Device gửi callback sau khi thực thi lệnh; checkin-ecs cập nhật FSM + action status |
+| UC18 | Process Device Check-in | Device | Device gửi callback sau khi thực thi lệnh; checkin-handler Lambda cập nhật FSM + action status |
 | UC19 | Retry Failed Commands | System | SQS tự động retry message thất bại (maxReceiveCount=3) |
 | UC20 | Process DLQ | System | Xử lý messages trong Dead Letter Queue; alert ops |
 
 ---
 
-## 3.12 Use Case Descriptions (Brief Format)
+## 3.3.3 Use Case Descriptions (Brief Format)
 
 ### UC2: Lock Device
 
@@ -159,7 +161,7 @@ graph LR
 
 ---
 
-## 3.13 Actor — Use Case Access Matrix
+## 3.3.4 Actor — Use Case Access Matrix
 
 | Use Case | Admin | Operator | Device | System |
 |----------|-------|----------|--------|--------|

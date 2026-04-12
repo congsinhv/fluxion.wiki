@@ -3,9 +3,13 @@
 > **Issue:** [#25 — Thiết kế Command Pipeline (Sequence Diagram)](https://github.com/congsinhv/fluxion/issues/25)
 > **Tuần:** 5 | **21/04 – 27/04/2026**
 
+> **Numbering chính thức:** Mục 3.7 theo Master TOC
+
 ---
 
-## 3.26 Overview
+## 3.7 Thiết Kế Command Pipeline
+
+## 3.7.1 Overview
 
 Command Pipeline xử lý lệnh phân tán theo **Choreography Saga** pattern, chia thành **3 layers**: BE (business logic + DB), OEM (Apple OEM protocol), Event (SNS/SQS glue).
 
@@ -23,7 +27,7 @@ Command Pipeline xử lý lệnh phân tán theo **Choreography Saga** pattern, 
 
 ---
 
-## 3.27 Happy Path — Single Device Command
+## 3.7.2 Happy Path — Single Device Command
 
 ```mermaid
 sequenceDiagram
@@ -96,7 +100,7 @@ sequenceDiagram
 
 ---
 
-## 3.28 Failure Path — Device Timeout
+## 3.7.3 Failure Path — Device Timeout
 
 ```mermaid
 sequenceDiagram
@@ -127,7 +131,7 @@ sequenceDiagram
 
 ---
 
-## 3.29 Failure Path — APNS Error
+## 3.7.4 Failure Path — APNS Error
 
 ```mermaid
 sequenceDiagram
@@ -155,7 +159,7 @@ sequenceDiagram
 
 ---
 
-## 3.30 Failure Path — DLQ
+## 3.7.5 Failure Path — DLQ
 
 ```mermaid
 sequenceDiagram
@@ -182,7 +186,7 @@ sequenceDiagram
 
 ---
 
-## 3.31 Bulk Command Flow
+## 3.7.6 Bulk Command Flow
 
 ```mermaid
 sequenceDiagram
@@ -210,7 +214,7 @@ sequenceDiagram
 
 ---
 
-## 3.32 SQS Configuration
+## 3.7.7 SQS Configuration
 
 | Queue | Consumer | Visibility Timeout | DLQ | maxReceiveCount |
 |-------|----------|-------------------|-----|-----------------|
@@ -223,7 +227,7 @@ sequenceDiagram
 | `command-sns` | `apple-process-action-sqs` |
 | `checkin-sns` | `checkin-handler-sqs` |
 
-### Command Message (BE → OEM)
+### 3.7.7.1 Command Message (BE → OEM)
 
 ```json
 {
@@ -236,7 +240,7 @@ sequenceDiagram
 }
 ```
 
-### Checkin Event (OEM → BE)
+### 3.7.7.2 Checkin Event (OEM → BE)
 
 ```json
 {
@@ -249,7 +253,7 @@ sequenceDiagram
 
 ---
 
-## 3.33 Command Type → OEM Mapping
+## 3.7.8 Command Type → OEM Mapping
 
 | action_type_id | Action | OEM Command | Pipeline |
 |---|---|---|---|
@@ -266,9 +270,9 @@ sequenceDiagram
 
 ---
 
-## 3.34 Apple OEM Protocol Reference
+## 3.7.9 Apple OEM Protocol Reference
 
-### Command Delivery (OEM apple-process-action)
+### 3.7.9.1 Command Delivery (OEM apple-process-action)
 
 ```
 1. Server → APNS:     {"mdm":"PushMagic"}          ← silent push (wake device)
@@ -279,7 +283,7 @@ sequenceDiagram
 6. Server → Device:   200 OK (empty body)            ← close connection
 ```
 
-### Checkin Events
+### 3.7.9.2 Checkin Events
 
 | OEM Event | Fluxion Event | Data |
 |---|---|---|

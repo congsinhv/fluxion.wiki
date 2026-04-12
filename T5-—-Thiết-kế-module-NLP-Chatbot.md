@@ -3,13 +3,17 @@
 > **Issue:** [#27 — Thiết kế module NLP Chatbot](https://github.com/congsinhv/fluxion/issues/27)
 > **Tuần:** 5 | **21/04 – 27/04/2026**
 
+> **Numbering chính thức:** Mục 3.5 theo Master TOC
+
 > **Định vị module:** Module NLP Chatbot trong Fluxion được xây dựng như một **ứng dụng LLM tăng cường công cụ (Tool-Augmented LLM Application)**, tập trung vào prompt engineering, tool schema design, và safety mechanisms — không phải nghiên cứu NLP cơ bản. Đóng góp chính: system prompt chuyên biệt cho domain MDM, 5 tool definitions, cơ chế xác nhận 2 bước cho lệnh nguy hiểm.
 
 ---
 
-## 3.20 Conversation Flow Diagrams
+## 3.5 Thiết Kế Module NLP Chatbot
 
-### 3.20.1 Simple Query Flow
+## 3.5.1 Conversation Flow Diagrams
+
+### 3.5.1.1 Simple Query Flow
 
 ```
 User: "liệt kê thiết bị đang active"
@@ -21,7 +25,7 @@ User: "liệt kê thiết bị đang active"
             → User: "Có 12 thiết bị đang active: ..."
 ```
 
-### 3.20.2 Command Flow (with Confirmation)
+### 3.5.1.2 Command Flow (with Confirmation)
 
 ```
 User: "khóa thiết bị iPhone-001"
@@ -35,7 +39,7 @@ User: "khóa thiết bị iPhone-001"
                 → User: "Đã gửi lệnh khóa thiết bị iPhone-001. Trạng thái: ACTION_PENDING"
 ```
 
-### 3.20.3 Disambiguation Flow
+### 3.5.1.3 Disambiguation Flow
 
 ```
 User: "khóa thiết bị của An"
@@ -53,7 +57,7 @@ User: "khóa thiết bị của An"
 
 ---
 
-## 3.21 System Prompt
+## 3.5.2 System Prompt
 
 ```
 You are the Fluxion MDM assistant. You help administrators manage iOS devices
@@ -81,9 +85,9 @@ Available states: idle, registered, enrolled, active, locked, released
 
 ---
 
-## 3.22 Tool Definitions (5 Tools)
+## 3.5.3 Tool Definitions (5 Tools)
 
-### query_devices
+### 3.5.3.1 query_devices
 
 ```json
 {
@@ -106,7 +110,7 @@ Available states: idle, registered, enrolled, active, locked, released
 }
 ```
 
-### get_device
+### 3.5.3.2 get_device
 
 ```json
 {
@@ -122,7 +126,7 @@ Available states: idle, registered, enrolled, active, locked, released
 }
 ```
 
-### send_device_command
+### 3.5.3.3 send_device_command
 
 ```json
 {
@@ -150,7 +154,7 @@ Available states: idle, registered, enrolled, active, locked, released
 }
 ```
 
-### get_command_history
+### 3.5.3.4 get_command_history
 
 ```json
 {
@@ -167,7 +171,7 @@ Available states: idle, registered, enrolled, active, locked, released
 }
 ```
 
-### get_device_stats
+### 3.5.3.5 get_device_stats
 
 ```json
 {
@@ -182,9 +186,9 @@ Available states: idle, registered, enrolled, active, locked, released
 
 ---
 
-## 3.23 Safety & Authorization
+## 3.5.4 Safety & Authorization
 
-### Confirmation Gate
+### 3.5.4.1 Confirmation Gate
 
 ```
 Mọi command action → confirmed=false (bắt buộc gọi trước)
@@ -196,7 +200,7 @@ Mọi command action → confirmed=false (bắt buộc gọi trước)
 
 **Không có ngoại lệ** — tất cả 5 commands (lock, unlock, send_message, lock_message, release) đều qua confirmation gate.
 
-### Role-Based Authorization
+### 3.5.4.2 Role-Based Authorization
 
 | Command | Admin | Operator |
 |---------|-------|----------|
@@ -210,7 +214,7 @@ Lambda kiểm tra JWT `role` claim **trước** mọi command execution. Nếu u
 - Return error: `UNAUTHORIZED — release requires admin role`
 - LLM thông báo user: "Bạn không có quyền thực hiện lệnh này"
 
-### Audit Logging
+### 3.5.4.3 Audit Logging
 
 Mọi command attempt ghi vào CloudWatch Logs:
 ```json
@@ -227,9 +231,9 @@ Mọi command attempt ghi vào CloudWatch Logs:
 
 ---
 
-## 3.24 Architecture — chat-handler Lambda
+## 3.5.5 Architecture — chat-handler Lambda
 
-### Sequence Diagram
+### 3.5.5.1 Sequence Diagram
 
 ```mermaid
 sequenceDiagram
@@ -260,7 +264,7 @@ sequenceDiagram
     AS-->>U: response
 ```
 
-### Lambda Flow (Pseudocode)
+### 3.5.5.2 Lambda Flow (Pseudocode)
 
 ```python
 def handler(event, context):
@@ -304,7 +308,7 @@ def handler(event, context):
     return {"message": response.text}
 ```
 
-### Tool Execution
+### 3.5.5.3 Tool Execution
 
 ```python
 def execute_tool(tool_call, user):
@@ -342,7 +346,7 @@ def execute_tool(tool_call, user):
 
 ---
 
-## 3.25 Context Management
+## 3.5.6 Context Management
 
 | Aspect | Strategy | Detail |
 |--------|---------|--------|
@@ -353,7 +357,7 @@ def execute_tool(tool_call, user):
 
 ---
 
-## 3.26 LLM Provider Config
+## 3.5.7 LLM Provider Config
 
 | Setting | Value | Lý do |
 |---------|-------|-------|
@@ -365,7 +369,7 @@ def execute_tool(tool_call, user):
 
 ---
 
-### Biểu Đồ Lớp — Module NLP Chatbot (Class Diagram)
+## 3.5.8 Biểu Đồ Lớp — Module NLP Chatbot (Class Diagram)
 
 ![Biểu đồ lớp NLP Chatbot](diagrams/class-diagram-nlp-chatbot.png)
 
