@@ -14,8 +14,8 @@
 Fluxion sử dụng **AWS AppSync** làm unified GraphQL API. Mọi giao tiếp giữa UI ↔ BE đi qua AppSync — bao gồm cả chatbot (không có REST endpoint riêng).
 
 **CQRS mapping:**
-- **Queries** (read) → `device-resolver`, `user-resolver`, `platform-resolver`
-- **Mutations** (write) → `action-resolver`, `upload-resolver`, `chat-resolver`, `user-resolver`
+- **Queries** (read) → `device-resolver`, `user-resolver`, `platform-resolver`, `chat-resolver`
+- **Mutations** (write) → `action-resolver`, `upload-resolver`, `chat-resolver`, `user-resolver`, `platform-resolver`
 - **Subscriptions** (real-time) → AppSync built-in, triggered by `checkin-handler`
 
 **Auth:** AWS Cognito JWT — mọi request phải có valid token. Role-based: `ADMIN`, `OPERATOR`.
@@ -82,6 +82,15 @@ type Action {
   configuration: AWSJSON
 }
 
+type MessageTemplate {
+  id: ID!
+  name: String!
+  content: String!
+  locale: String!
+  createdAt: AWSDateTime!
+  updatedAt: AWSDateTime!
+}
+
 # ─── Device ────────────────────────────────────────────
 
 type Device {
@@ -95,6 +104,7 @@ type Device {
   updatedAt: AWSDateTime!
   information: DeviceInformation
   tokens: DeviceToken
+  availableActions: [Action!]    # resolved by device-resolver field resolver
 }
 
 type DeviceInformation {
@@ -138,12 +148,6 @@ type ActionExecution {
   createdAt: AWSDateTime!
   updatedAt: AWSDateTime!
   extFields: AWSJSON
-}
-
-type ActionExecutionConnection {
-  items: [ActionExecution!]!
-  nextToken: String
-  totalCount: Int
 }
 
 # ─── Milestone ─────────────────────────────────────────
@@ -207,18 +211,6 @@ type ChatResponse {
   session: ChatSession!
 }
 
-# ─── Platform Stats ────────────────────────────────────
-
-type DeviceStats {
-  totalDevices: Int!
-  byState: [StateCount!]!
-}
-
-type StateCount {
-  state: String!
-  count: Int!
-}
-
 # ─── Upload ────────────────────────────────────────────
 
 type UploadResult {
@@ -236,18 +228,18 @@ type UploadError {
 
 # ─── Action Response ───────────────────────────────────
 
-type ExecuteActionResponse {
+type AssignActionResponse {
   executionId: ID!
   commandUuid: ID!
   status: ActionStatus!
 }
 
-type BulkActionResponse {
-  valid: [ExecuteActionResponse!]!
-  failed: [BulkActionError!]!
+type BulkAssignResponse {
+  valid: [AssignActionResponse!]!
+  failed: [BulkAssignError!]!
 }
 
-type BulkActionError {
+type BulkAssignError {
   deviceId: ID!
   reason: String!
 }
@@ -270,13 +262,13 @@ input UploadDeviceInput {
   osVersion: String
 }
 
-input ExecuteActionInput {
+input AssignActionInput {
   deviceId: ID!
   actionId: ID!
   configuration: AWSJSON  # optional: { "Message": "...", "PhoneNumber": "..." }
 }
 
-input BulkActionInput {
+input BulkAssignInput {
   deviceIds: [ID!]!
   actionId: ID!
   configuration: AWSJSON
@@ -298,6 +290,43 @@ input UpdateUserInput {
   role: UserRole
   isActive: Boolean
 }
+
+input UpdateStateInput {
+  name: String!
+}
+
+input UpdatePolicyInput {
+  name: String
+  stateId: Int
+  serviceTypeId: Int
+  color: String
+}
+
+input UpdateActionInput {
+  name: String
+  actionTypeId: Int
+  fromStateId: Int
+  serviceTypeId: Int
+  applyPolicyId: Int
+  configuration: AWSJSON
+}
+
+input UpdateServiceInput {
+  name: String
+  isEnabled: Boolean
+}
+
+input CreateMessageTemplateInput {
+  name: String!
+  content: String!
+  locale: String!
+}
+
+input UpdateMessageTemplateInput {
+  name: String
+  content: String
+  locale: String
+}
 ```
 
 ### 3.8.2.4 Queries
@@ -311,31 +340,23 @@ type Query {
     limit: Int = 20
     nextToken: String
   ): DeviceConnection!
-
-  # ─── platform-resolver ────────────────────────
-  getDeviceStats: DeviceStats!
-  listActionExecutions(
-    deviceId: ID
-    status: ActionStatus
-    limit: Int = 20
-    nextToken: String
-  ): ActionExecutionConnection!
-  listMilestones(
+  getDeviceHistory(
     deviceId: ID!
     limit: Int = 20
     nextToken: String
   ): MilestoneConnection!
 
-  # ─── user-resolver ────────────────────────────
-  getUser(id: ID!): User
-  listUsers(limit: Int = 20, nextToken: String): UserConnection!
-  me: User!    # current logged-in user from JWT
-
-  # ─── config ───────────────────────────────────
-  listStates: [State!]!
+  # ─── platform-resolver (config) ───────────────
+  listStates(serviceTypeId: Int): [State!]!
   listPolicies(serviceTypeId: Int): [Policy!]!
   listActions(fromStateId: Int, serviceTypeId: Int): [Action!]!
   listServices: [Service!]!
+  listMessageTemplates(locale: String): [MessageTemplate!]!
+
+  # ─── user-resolver ────────────────────────────
+  getUser(id: ID!): User
+  listUsers(limit: Int = 20, nextToken: String): UserConnection!
+  getCurrentUser: User!    # current logged-in user from JWT
 
   # ─── chat-resolver ────────────────────────────
   getChatSession(id: ID!): ChatSession
@@ -343,15 +364,26 @@ type Query {
 }
 ```
 
+> **Note:** `Device.availableActions` is a field resolver on `device-resolver` — nó chỉ được resolve khi client request field này trong query. Dashboard stats (device count by state per service) được tính toán trên frontend từ `listDevices`.
+
 ### 3.8.2.5 Mutations
 
 ```graphql
 type Mutation {
   # ─── action-resolver ──────────────────────────
-  executeAction(input: ExecuteActionInput!): ExecuteActionResponse!
-  executeBulkAction(input: BulkActionInput!): BulkActionResponse!
+  assignAction(input: AssignActionInput!): AssignActionResponse!
+  assignBulkAction(input: BulkAssignInput!): BulkAssignResponse!
 
-  # ─── upload-resolver ──────────────────────────
+  # ─── platform-resolver (ADMIN only) ───────────
+  updateState(id: Int!, input: UpdateStateInput!): State!
+  updatePolicy(id: Int!, input: UpdatePolicyInput!): Policy!
+  updateAction(id: ID!, input: UpdateActionInput!): Action!
+  updateService(id: Int!, input: UpdateServiceInput!): Service!
+  createMessageTemplate(input: CreateMessageTemplateInput!): MessageTemplate!
+  updateMessageTemplate(id: ID!, input: UpdateMessageTemplateInput!): MessageTemplate!
+  deleteMessageTemplate(id: ID!): Boolean!
+
+  # ─── upload-resolver (ADMIN only) ─────────────
   uploadDevices(devices: [UploadDeviceInput!]!): UploadResult!
 
   # ─── user-resolver (ADMIN only) ───────────────
@@ -378,9 +410,9 @@ type Subscription {
 
 # Internal mutations (called by checkin-handler, not exposed to UI)
 extend type Mutation {
-  notifyDeviceStateChanged(id: ID!, stateId: Int!, currentPolicyId: Int!): Device
+  notifyDeviceStateChanged(deviceId: ID!, stateId: Int!, currentPolicyId: Int!): Device
     @aws_iam   # only BE Lambda can call
-  notifyActionExecutionUpdated(id: ID!, status: ActionStatus!): ActionExecution
+  notifyActionExecutionUpdated(deviceId: ID!, executionId: ID!, status: ActionStatus!): ActionExecution
     @aws_iam
 }
 ```
@@ -389,15 +421,15 @@ extend type Mutation {
 
 ## 3.8.3 Resolver Mapping
 
-| Resolver | Queries | Mutations | Auth |
-|----------|---------|-----------|------|
-| `device-resolver` | `getDevice`, `listDevices` | — | ADMIN, OPERATOR |
-| `platform-resolver` | `getDeviceStats`, `listActionExecutions`, `listMilestones`, `listStates`, `listPolicies`, `listActions`, `listServices` | — | ADMIN, OPERATOR |
-| `user-resolver` | `getUser`, `listUsers`, `me` | `createUser`, `updateUser` | ADMIN (mutations), ADMIN+OPERATOR (queries) |
-| `action-resolver` | — | `executeAction`, `executeBulkAction` | ADMIN, OPERATOR |
-| `upload-resolver` | — | `uploadDevices` | ADMIN |
-| `chat-resolver` | `getChatSession`, `listChatSessions` | `sendChatMessage` | ADMIN, OPERATOR |
-| `checkin-handler` (internal) | — | `notifyDeviceStateChanged`, `notifyActionExecutionUpdated` | IAM only |
+| Resolver | Queries | Mutations | Field Resolvers | Auth |
+|----------|---------|-----------|-----------------|------|
+| `device-resolver` | `getDevice`, `listDevices`, `getDeviceHistory` | — | `Device.availableActions` | ADMIN, OPERATOR |
+| `platform-resolver` | `listStates`, `listPolicies`, `listActions`, `listServices`, `listMessageTemplates` | `updateState`, `updatePolicy`, `updateAction`, `updateService`, `createMessageTemplate`, `updateMessageTemplate`, `deleteMessageTemplate` | — | ADMIN (mutations), ADMIN+OPERATOR (queries) |
+| `user-resolver` | `getUser`, `listUsers`, `getCurrentUser` | `createUser`, `updateUser` | — | ADMIN (mutations), ADMIN+OPERATOR (queries) |
+| `action-resolver` | — | `assignAction`, `assignBulkAction` | — | ADMIN, OPERATOR |
+| `upload-resolver` | — | `uploadDevices` | — | ADMIN |
+| `chat-resolver` | `getChatSession`, `listChatSessions` | `sendChatMessage` | — | ADMIN, OPERATOR |
+| `checkin-handler` (internal) | — | `notifyDeviceStateChanged`, `notifyActionExecutionUpdated` | — | IAM only |
 
 ---
 
@@ -424,6 +456,7 @@ extend type Mutation {
 | `DEVICE_NOT_FOUND` | 404 | Device ID does not exist | device-resolver, action-resolver |
 | `USER_NOT_FOUND` | 404 | User ID does not exist | user-resolver |
 | `SESSION_NOT_FOUND` | 404 | Chat session ID does not exist | chat-resolver |
+| `TEMPLATE_NOT_FOUND` | 404 | Message template ID does not exist | platform-resolver |
 | `DEVICE_BUSY` | 409 | Device has pending action (`assigned_action_id IS NOT NULL`) | action-resolver |
 | `INVALID_TRANSITION` | 422 | `action.from_state_id != device.state_id` | action-resolver |
 | `INVALID_INPUT` | 400 | Missing/invalid input fields | All resolvers |
@@ -462,11 +495,11 @@ Client → AppSync (with JWT header)
 
 ## Kết Luận
 
-GraphQL Schema của Fluxion được thiết kế theo mô hình **CQRS mapping rõ ràng**: Queries ánh xạ vào read resolvers (device-resolver, platform-resolver, user-resolver), Mutations ánh xạ vào write resolvers (action-resolver, upload-resolver, chat-resolver, user-resolver), và Subscriptions được triggered nội bộ bởi checkin-handler qua IAM-only mutations. Bảy resolver Lambda có ranh giới trách nhiệm tách biệt, tránh cross-resolver dependencies và cho phép scale độc lập.
+GraphQL Schema của Fluxion được thiết kế theo mô hình **CQRS mapping rõ ràng**: Queries ánh xạ vào read resolvers (device-resolver, platform-resolver, user-resolver), Mutations ánh xạ vào write resolvers (action-resolver, upload-resolver, chat-resolver, user-resolver, platform-resolver), và Subscriptions được triggered nội bộ bởi checkin-handler qua IAM-only mutations. Bảy resolver Lambda có ranh giới trách nhiệm tách biệt, tránh cross-resolver dependencies và cho phép scale độc lập.
 
 Auth flow 2 lớp (Cognito JWT validation tại AppSync + RBAC check tại Lambda) đảm bảo defense-in-depth: AppSync reject request không có valid token trước khi Lambda được invoke, Lambda kiểm tra role claim trước khi thực thi mutation. Internal subscription trigger mutations (`notifyDeviceStateChanged`, `notifyActionExecutionUpdated`) được bảo vệ bằng `@aws_iam` — không có client nào có thể giả mạo subscription events từ bên ngoài.
 
-Error handling theo AppSync standard format (errorType + data) cung cấp 10 error codes có thể phân biệt (UNAUTHORIZED, FORBIDDEN, DEVICE_BUSY, INVALID_TRANSITION, v.v.) đủ để client xử lý gracefully từng loại lỗi. Schema sử dụng Connection pattern (DeviceConnection, UserConnection) cho pagination, AWSDateTime/AWSJSON cho scalar types chuẩn AppSync, và input types riêng biệt cho mutations — đảm bảo type safety và backward compatibility khi schema evolve.
+Error handling theo AppSync standard format (errorType + data) cung cấp 11 error codes có thể phân biệt (UNAUTHORIZED, FORBIDDEN, DEVICE_BUSY, INVALID_TRANSITION, TEMPLATE_NOT_FOUND, v.v.) đủ để client xử lý gracefully từng loại lỗi. Schema sử dụng Connection pattern (DeviceConnection, UserConnection) cho pagination, AWSDateTime/AWSJSON cho scalar types chuẩn AppSync, và input types riêng biệt cho mutations — đảm bảo type safety và backward compatibility khi schema evolve.
 
 ## Tài Liệu Tham Khảo
 
