@@ -95,16 +95,18 @@ type MessageTemplate {
 
 type Device {
   id: ID!
-  stateId: Int!
-  state: State!
-  currentPolicyId: Int
-  currentPolicy: Policy
-  assignedActionId: ID
-  createdAt: AWSDateTime!
-  updatedAt: AWSDateTime!
+  currentPolicy: Policy            # trạng thái hiện tại (state suy từ currentPolicy.stateId)
+  lastChanged: DeviceLastChange    # thông tin thay đổi gần nhất
   information: DeviceInformation
+  availableActions: [Action!]      # field resolver — chỉ resolve khi client request
   tokens: DeviceToken
-  availableActions: [Action!]    # resolved by device-resolver field resolver
+  createdAt: AWSDateTime!
+  updatedAt: AWSDateTime!          # = timestamp of last change
+}
+
+type DeviceLastChange {
+  assignedActionId: ID
+  appliedPolicy: Policy            # policy được apply bởi action cuối
 }
 
 type DeviceInformation {
@@ -410,7 +412,7 @@ type Subscription {
 
 # Internal mutations (called by checkin-handler, not exposed to UI)
 extend type Mutation {
-  notifyDeviceStateChanged(deviceId: ID!, stateId: Int!, currentPolicyId: Int!): Device
+  notifyDeviceStateChanged(deviceId: ID!, currentPolicyId: Int!): Device
     @aws_iam   # only BE Lambda can call
   notifyActionExecutionUpdated(deviceId: ID!, executionId: ID!, status: ActionStatus!): ActionExecution
     @aws_iam
@@ -423,7 +425,7 @@ extend type Mutation {
 
 | Resolver | Queries | Mutations | Field Resolvers | Auth |
 |----------|---------|-----------|-----------------|------|
-| `device-resolver` | `getDevice`, `listDevices`, `getDeviceHistory` | — | `Device.availableActions` | ADMIN, OPERATOR |
+| `device-resolver` | `getDevice`, `listDevices`, `getDeviceHistory` | — | `Device.availableActions`, `Device.lastChanged` | ADMIN, OPERATOR |
 | `platform-resolver` | `listStates`, `listPolicies`, `listActions`, `listServices`, `listMessageTemplates` | `updateState`, `updatePolicy`, `updateAction`, `updateService`, `createMessageTemplate`, `updateMessageTemplate`, `deleteMessageTemplate` | — | ADMIN (mutations), ADMIN+OPERATOR (queries) |
 | `user-resolver` | `getUser`, `listUsers`, `getCurrentUser` | `createUser`, `updateUser` | — | ADMIN (mutations), ADMIN+OPERATOR (queries) |
 | `action-resolver` | — | `assignAction`, `assignBulkAction` | — | ADMIN, OPERATOR |
