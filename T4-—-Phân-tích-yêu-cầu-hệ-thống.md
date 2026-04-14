@@ -76,6 +76,16 @@
 | FR5.3 | JWT Authorization | Mỗi API request mang JWT token; Lambda validate role trước thực thi |
 | FR5.4 | User Management | Admin tạo, sửa, vô hiệu hoá tài khoản user |
 
+### FR6: Cấu hình hệ thống (Configuration)
+
+| ID | Yêu cầu | Mô tả |
+|----|---------|-------|
+| FR6.1 | States Config | Admin cấu hình states theo từng service type |
+| FR6.2 | Actions Config | Admin quản lý actions, transitions giữa states |
+| FR6.3 | Policy Config | Admin quản lý policies (name, color, state, service) |
+| FR6.4 | Service Config | Admin bật/tắt service types |
+| FR6.5 | Message Templates | Admin tạo, sửa, xóa message templates (hỗ trợ đa ngôn ngữ: vi, en) |
+
 ---
 
 ## 3.1.3 Yêu Cầu Phi Chức Năng (Non-Functional Requirements)
@@ -148,6 +158,7 @@
 | **FR3** Dashboard | React + Tailwind | Subscriptions (onStateChange) | All resolvers | — | — | All tables | — |
 | **FR4** NLP Chatbot | Chat UI component | Mutation (sendChatMessage) | chat-handler Lambda | — | — | chat_sessions, chat_messages | LLM API (GPT-4o mini) |
 | **FR5** RBAC | Login, user management | Cognito authorizer | All (JWT validation) | — | — | users | AWS Cognito |
+| **FR6** Configuration | Configuration page | Mutations | platform-resolver | — | — | states, policies, actions, services, message_templates | — |
 
 ---
 
@@ -160,6 +171,7 @@
 | FR3 Dashboard | **P1 — High** | Demo requirement; real-time showcase |
 | FR5 RBAC | **P1 — High** | Security foundation; enables FR4 safety |
 | FR4 NLP Chatbot | **P1 — High** | Thesis differentiator (AI module) |
+| FR6 Configuration | **P2 — Medium** | Admin operational tool; enables dynamic FSM config |
 
 ---
 
@@ -177,11 +189,11 @@
 
 ## Kết Luận
 
-Chương phân tích yêu cầu đã xác định đầy đủ phạm vi hệ thống Fluxion MDM thông qua 4 tác nhân (Admin, Operator, Device, System) và 5 nhóm yêu cầu chức năng (FR1–FR5) bao phủ toàn bộ vòng đời thiết bị, pipeline lệnh phân tán, dashboard thời gian thực, trợ lý NLP, và phân quyền RBAC. Ma trận mapping FR → Architecture Component làm rõ sự phân công trách nhiệm giữa các lớp: UI, AppSync, Lambda resolvers, SNS/SQS workers, và RDS.
+Chương phân tích yêu cầu đã xác định đầy đủ phạm vi hệ thống Fluxion MDM thông qua 4 tác nhân (Admin, Operator, Device, System) và 6 nhóm yêu cầu chức năng (FR1–FR6) bao phủ toàn bộ vòng đời thiết bị, pipeline lệnh phân tán, dashboard thời gian thực, trợ lý NLP, phân quyền RBAC, và cấu hình hệ thống. Ma trận mapping FR → Architecture Component làm rõ sự phân công trách nhiệm giữa các lớp: UI, AppSync, Lambda resolvers, SNS/SQS workers, và RDS.
 
 Sáu nhóm yêu cầu phi chức năng (NFR1–NFR6) thiết lập các ngưỡng định lượng cụ thể: API response < 200ms p95, command delivery < 5s, chatbot < 3s, đồng thời đặt nền móng cho các quyết định kiến trúc như SQS retry/DLQ, RDS Proxy, và Terraform Infrastructure as Code. Ma trận ưu tiên (Priority Matrix) xác định FR1 và FR2 là P0-Critical — hai nhóm yêu cầu nền tảng phải hoàn thành trước khi triển khai các tính năng phụ trợ.
 
-Kết quả phân tích này tạo cơ sở trực tiếp cho các chương thiết kế tiếp theo: DeviceFSM (FR1.2), Command Pipeline (FR2), GraphQL Schema (tất cả FR), và module NLP Chatbot (FR4). Toàn bộ 30 yêu cầu chức năng và 20 chỉ số phi chức năng đều có thể truy vết ngược về các use case cụ thể trong sơ đồ Use Case Diagram.
+Kết quả phân tích này tạo cơ sở trực tiếp cho các chương thiết kế tiếp theo: DeviceFSM (FR1.2), Command Pipeline (FR2), GraphQL Schema (tất cả FR), và module NLP Chatbot (FR4). Toàn bộ 35 yêu cầu chức năng và 20 chỉ số phi chức năng đều có thể truy vết ngược về các use case cụ thể trong sơ đồ Use Case Diagram.
 
 ## Tài Liệu Tham Khảo
 

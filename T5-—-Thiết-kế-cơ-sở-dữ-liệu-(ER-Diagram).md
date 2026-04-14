@@ -150,6 +150,15 @@ erDiagram
         jsonb tool_result
         timestamptz created_at
     }
+
+    message_templates {
+        uuid id PK
+        varchar name
+        text content
+        varchar locale
+        timestamptz created_at
+        timestamptz updated_at
+    }
 ```
 
 ---
@@ -279,6 +288,19 @@ CREATE TABLE chat_messages (
 );
 ```
 
+### 3.6.2.8 message_templates
+
+```sql
+CREATE TABLE message_templates (
+    id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    name            VARCHAR(255) NOT NULL,
+    content         TEXT NOT NULL,
+    locale          VARCHAR(10) NOT NULL DEFAULT 'vi',  -- vi, en
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+```
+
 ---
 
 ## 3.6.3 Indexes
@@ -307,6 +329,9 @@ CREATE INDEX idx_milestones_created_at ON milestones(created_at);
 -- chat
 CREATE INDEX idx_chat_sessions_user_id ON chat_sessions(user_id);
 CREATE INDEX idx_chat_messages_session ON chat_messages(session_id, created_at);
+
+-- message_templates
+CREATE INDEX idx_message_templates_locale ON message_templates(locale);
 ```
 
 ---
@@ -327,6 +352,7 @@ CREATE INDEX idx_chat_messages_session ON chat_messages(session_id, created_at);
 | `users` | Core | — | Rare |
 | `chat_sessions` | Transactional | — | Slow |
 | `chat_messages` | Transactional | — | Medium |
+| `message_templates` | Config | — | Rare |
 
 ### 3.6.4.1 Device Data Separation
 
@@ -346,7 +372,7 @@ device_tokens        → Apple MDM protocol: push_token, push_magic, unlock_toke
 
 ## Kết Luận
 
-Schema cơ sở dữ liệu Fluxion MDM gồm **12 bảng** phân chia thành 3 nhóm chức năng với ranh giới rõ ràng. Nhóm **FSM Config** (services, states, policies, actions) mã hóa toàn bộ logic chuyển trạng thái thiết bị — đây là trái tim của DB-driven FSM, cho phép thay đổi transitions qua SQL mà không cần deploy lại code. Nhóm **Device Data** (devices, device_informations, device_tokens, action_executions, milestones) áp dụng nguyên tắc tách biệt Fluxion business data khỏi Apple MDM protocol data, tạo điều kiện cho OEM independence. Nhóm **User & Chat** (users, chat_sessions, chat_messages) hỗ trợ RBAC và conversation memory cho NLP chatbot.
+Schema cơ sở dữ liệu Fluxion MDM gồm **13 bảng** phân chia thành 3 nhóm chức năng với ranh giới rõ ràng. Nhóm **FSM Config** (services, states, policies, actions) mã hóa toàn bộ logic chuyển trạng thái thiết bị — đây là trái tim của DB-driven FSM, cho phép thay đổi transitions qua SQL mà không cần deploy lại code. Nhóm **Device Data** (devices, device_informations, device_tokens, action_executions, milestones) áp dụng nguyên tắc tách biệt Fluxion business data khỏi Apple MDM protocol data, tạo điều kiện cho OEM independence. Nhóm **User & Chat** (users, chat_sessions, chat_messages) hỗ trợ RBAC và conversation memory cho NLP chatbot.
 
 Các quyết định chuẩn hóa (normalization) đáng chú ý: `device_informations` và `device_tokens` là bảng riêng biệt (1-1 với devices) thay vì columns trong `devices` — phân tách tần suất cập nhật và nhóm quyền truy cập. `milestones` là append-only history table, không bao giờ UPDATE — đảm bảo audit trail bất biến. `action_executions.command_uuid` có UNIQUE constraint để match với Apple MDM CommandUUID, cho phép idempotent processing của duplicate SQS messages.
 
