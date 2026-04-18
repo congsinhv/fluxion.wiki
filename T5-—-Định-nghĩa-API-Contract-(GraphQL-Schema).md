@@ -5,6 +5,15 @@
 
 > **Numbering chính thức:** Mục 3.8 theo Master TOC
 
+> **Revision 2026-04-18:** Bổ sung sau khi review wireframes React Dashboard (T8b).
+> - 2 enums mới: `ActionLogStatus`, `NotificationType`
+> - 7 types mới: `Brand`, `TAC`, `TACConnection`, `Icon`, `MessageTemplateIcon`, `ActionLog`, `ActionLogConnection`, `ActionLogErrorReport`, `ChatSessionConnection`
+> - `MessageTemplate` overhaul: `locale` → `notificationType` (FULLSCREEN/POPUP) + `icons` (3 slots) + `isActive` soft delete
+> - `AssignActionInput` + `BulkAssignInput` thêm `messageTemplateId` (optional)
+> - `listChatSessions` breaking: return `ChatSessionConnection!` thay vì `[ChatSession!]!` (consistency với các Connection types)
+> - 6 queries mới + 4 mutations mới (TAC CRUD, ActionLog, S3 error report)
+> - Tracking issues: [#55–#60](https://github.com/congsinhv/fluxion/issues/55)
+
 ---
 
 ## 3.8 Định Nghĩa API Contract (GraphQL Schema)
@@ -42,6 +51,17 @@ enum ChatMessageRole {
   USER
   ASSISTANT
   TOOL
+}
+
+enum ActionLogStatus {
+  IN_PROGRESS
+  COMPLETED
+  FAILED
+}
+
+enum NotificationType {
+  FULLSCREEN
+  POPUP
 }
 ```
 
@@ -82,13 +102,80 @@ type Action {
   configuration: AWSJSON
 }
 
+type Icon {
+  filePath: String!         # S3 key / CDN URL
+  name: String!             # Original filename
+}
+
+type MessageTemplateIcon {
+  notificationIcon: Icon!
+  headerIcon: Icon!
+  additionalIcon: Icon!
+}
+
 type MessageTemplate {
   id: ID!
   name: String!
-  content: String!
-  locale: String!
+  content: String!                     # Plain text (NO rendering); used as-is
+  notificationType: NotificationType!  # FULLSCREEN | POPUP
+  isActive: Boolean                    # Soft delete; default true
+  icons: MessageTemplateIcon!
   createdAt: AWSDateTime!
   updatedAt: AWSDateTime!
+}
+
+type MessageTemplateConnection {
+  items: [MessageTemplate!]!
+  nextToken: String
+}
+
+# ─── TAC & Brand (Type Allocation Code) ───────────────
+
+type Brand {
+  id: ID!
+  name: String!            # "iPhone", "Galaxy", ...
+  createdAt: AWSDateTime!
+  updatedAt: AWSDateTime!
+}
+
+type TAC {
+  id: ID!
+  tac: String!             # 8-digit code; unique (e.g. "35387910")
+  provisioningType: String! # Platform vendor: "Apple" | "Android"
+  brand: Brand             # Resolved via brand_id FK
+  model: String            # Device model code (e.g. "A2650")
+  marketingName: String    # Human-readable (e.g. "iPhone 14 Pro")
+  createdAt: AWSDateTime!
+  updatedAt: AWSDateTime!
+}
+
+type TACConnection {
+  items: [TAC!]!
+  nextToken: String
+}
+
+# ─── Action Log (batch execution summary) ─────────────
+
+type ActionLog {
+  id: ID!
+  batchId: ID!             # 1 row per batch (không per-device)
+  actionId: ID!
+  created_by: String!      # userId
+  totalDevices: Int!
+  errorCount: Int!         # FE tính successCount = totalDevices - errorCount
+  status: ActionLogStatus! # IN_PROGRESS | COMPLETED | FAILED
+  created_at: AWSDateTime!
+}
+
+type ActionLogConnection {
+  items: [ActionLog!]!
+  nextToken: String
+}
+
+type ActionLogErrorReport {
+  batchId: ID!
+  url: String!             # Pre-signed S3 URL
+  expiresAt: AWSDateTime!  # TTL 5 minutes
 }
 
 # ─── Device ────────────────────────────────────────────
@@ -213,6 +300,11 @@ type ChatResponse {
   session: ChatSession!
 }
 
+type ChatSessionConnection {
+  items: [ChatSession!]!
+  nextToken: String
+}
+
 # ─── Upload ────────────────────────────────────────────
 
 type UploadResult {
@@ -267,13 +359,15 @@ input UploadDeviceInput {
 input AssignActionInput {
   deviceId: ID!
   actionId: ID!
-  configuration: AWSJSON  # optional: { "Message": "...", "PhoneNumber": "..." }
+  configuration: AWSJSON     # optional: { "Message": "...", "PhoneNumber": "..." }
+  messageTemplateId: ID      # optional: nếu set, resolver load template.content → payload
 }
 
 input BulkAssignInput {
   deviceIds: [ID!]!
   actionId: ID!
   configuration: AWSJSON
+  messageTemplateId: ID      # optional; same behavior
 }
 
 input SendChatMessageInput {
@@ -318,16 +412,46 @@ input UpdateServiceInput {
   isEnabled: Boolean
 }
 
+input IconInput {
+  filePath: String!
+  name: String!
+}
+
+input MessageTemplateIconInput {
+  notificationIcon: IconInput!
+  headerIcon: IconInput!
+  additionalIcon: IconInput!
+}
+
 input CreateMessageTemplateInput {
   name: String!
   content: String!
-  locale: String!
+  notificationType: NotificationType!
+  icons: MessageTemplateIconInput!
 }
 
 input UpdateMessageTemplateInput {
   name: String
   content: String
-  locale: String
+  notificationType: NotificationType
+  icons: MessageTemplateIconInput
+  isActive: Boolean
+}
+
+input CreateTACInput {
+  tac: String!
+  provisioningType: String!
+  brandId: ID
+  model: String
+  marketingName: String
+}
+
+input UpdateTACInput {
+  tac: String
+  provisioningType: String
+  brandId: ID
+  model: String
+  marketingName: String
 }
 ```
 
@@ -353,7 +477,22 @@ type Query {
   listPolicies(serviceTypeId: Int): [Policy!]!
   listActions(fromStateId: Int, serviceTypeId: Int): [Action!]!
   listServices: [Service!]!
-  listMessageTemplates(locale: String): [MessageTemplate!]!
+
+  # ─── message-template-resolver ────────────────
+  getMessageTemplate(id: ID!): MessageTemplate
+  listMessageTemplates(
+    notificationType: NotificationType
+    limit: Int = 20
+    nextToken: String
+  ): MessageTemplateConnection!
+
+  # ─── tac-resolver ─────────────────────────────
+  getTAC(id: ID!): TAC
+  listTACs(search: String, limit: Int = 20, nextToken: String): TACConnection!
+
+  # ─── action-log-resolver ──────────────────────
+  getActionLog(batchId: ID!): ActionLog
+  listActionLogs(limit: Int = 20, nextToken: String): ActionLogConnection!
 
   # ─── user-resolver ────────────────────────────
   getUser(id: ID!): User
@@ -362,7 +501,7 @@ type Query {
 
   # ─── chat-resolver ────────────────────────────
   getChatSession(id: ID!): ChatSession
-  listChatSessions(limit: Int = 10, nextToken: String): [ChatSession!]!
+  listChatSessions(limit: Int = 10, nextToken: String): ChatSessionConnection!
 }
 ```
 
@@ -381,9 +520,20 @@ type Mutation {
   updatePolicy(id: Int!, input: UpdatePolicyInput!): Policy!
   updateAction(id: ID!, input: UpdateActionInput!): Action!
   updateService(id: Int!, input: UpdateServiceInput!): Service!
+
+  # ─── message-template-resolver (ADMIN only) ───
   createMessageTemplate(input: CreateMessageTemplateInput!): MessageTemplate!
   updateMessageTemplate(id: ID!, input: UpdateMessageTemplateInput!): MessageTemplate!
-  deleteMessageTemplate(id: ID!): Boolean!
+  deleteMessageTemplate(id: ID!): Boolean!   # soft delete (set isActive=false)
+
+  # ─── tac-resolver (ADMIN only) ────────────────
+  createTAC(input: CreateTACInput!): TAC!
+  updateTAC(id: ID!, input: UpdateTACInput!): TAC!
+  deleteTAC(id: ID!): Boolean!
+
+  # ─── action-log-resolver (ADMIN, OPERATOR) ────
+  # Generate pre-signed S3 URL để FE download CSV (device_id, error_code, message)
+  generateActionLogErrorReport(batchId: ID!): ActionLogErrorReport!
 
   # ─── upload-resolver (ADMIN only) ─────────────
   uploadDevices(devices: [UploadDeviceInput!]!): UploadResult!
@@ -426,9 +576,12 @@ extend type Mutation {
 | Resolver | Queries | Mutations | Field Resolvers | Auth |
 |----------|---------|-----------|-----------------|------|
 | `device-resolver` | `getDevice`, `listDevices`, `getDeviceHistory` | — | `Device.availableActions`, `Device.lastChanged` | ADMIN, OPERATOR |
-| `platform-resolver` | `listStates`, `listPolicies`, `listActions`, `listServices`, `listMessageTemplates` | `updateState`, `updatePolicy`, `updateAction`, `updateService`, `createMessageTemplate`, `updateMessageTemplate`, `deleteMessageTemplate` | — | ADMIN (mutations), ADMIN+OPERATOR (queries) |
+| `platform-resolver` | `listStates`, `listPolicies`, `listActions`, `listServices` | `updateState`, `updatePolicy`, `updateAction`, `updateService` | — | ADMIN (mutations), ADMIN+OPERATOR (queries) |
+| `message-template-resolver` | `getMessageTemplate`, `listMessageTemplates` | `createMessageTemplate`, `updateMessageTemplate`, `deleteMessageTemplate` | — | ADMIN (mutations), ADMIN+OPERATOR (queries) |
+| `tac-resolver` | `getTAC`, `listTACs` | `createTAC`, `updateTAC`, `deleteTAC` | — | ADMIN (mutations), ADMIN+OPERATOR (queries) |
+| `action-log-resolver` | `getActionLog`, `listActionLogs` | `generateActionLogErrorReport` | — | ADMIN, OPERATOR |
 | `user-resolver` | `getUser`, `listUsers`, `getCurrentUser` | `createUser`, `updateUser` | — | ADMIN (mutations), ADMIN+OPERATOR (queries) |
-| `action-resolver` | — | `assignAction`, `assignBulkAction` | — | ADMIN, OPERATOR |
+| `action-resolver` | — | `assignAction`, `assignBulkAction` (hỗ trợ `messageTemplateId`) | — | ADMIN, OPERATOR |
 | `upload-resolver` | — | `uploadDevices` | — | ADMIN |
 | `chat-resolver` | `getChatSession`, `listChatSessions` | `sendChatMessage` | — | ADMIN, OPERATOR |
 | `checkin-handler` (internal) | — | `notifyDeviceStateChanged`, `notifyActionExecutionUpdated` | — | IAM only |
@@ -458,7 +611,12 @@ extend type Mutation {
 | `DEVICE_NOT_FOUND` | 404 | Device ID does not exist | device-resolver, action-resolver |
 | `USER_NOT_FOUND` | 404 | User ID does not exist | user-resolver |
 | `SESSION_NOT_FOUND` | 404 | Chat session ID does not exist | chat-resolver |
-| `TEMPLATE_NOT_FOUND` | 404 | Message template ID does not exist | platform-resolver |
+| `TEMPLATE_NOT_FOUND` | 404 | Message template ID does not exist | message-template-resolver, action-resolver |
+| `TEMPLATE_ARCHIVED` | 409 | Template `isActive=false`, cannot use | action-resolver |
+| `TAC_NOT_FOUND` | 404 | TAC ID does not exist | tac-resolver |
+| `TAC_ALREADY_EXISTS` | 409 | `tac` column UNIQUE constraint violation | tac-resolver |
+| `BATCH_NOT_FOUND` | 404 | ActionLog batch ID does not exist | action-log-resolver |
+| `BATCH_IN_PROGRESS` | 409 | Cannot generate error report khi batch còn `IN_PROGRESS` | action-log-resolver |
 | `DEVICE_BUSY` | 409 | Device has pending action (`assigned_action_id IS NOT NULL`) | action-resolver |
 | `INVALID_TRANSITION` | 422 | `action.from_state_id != device.state_id` | action-resolver |
 | `INVALID_INPUT` | 400 | Missing/invalid input fields | All resolvers |

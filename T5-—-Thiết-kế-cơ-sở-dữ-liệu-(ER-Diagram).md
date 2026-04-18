@@ -5,6 +5,12 @@
 
 > **Numbering chính thức:** Mục 3.6 theo Master TOC
 
+> **Revision 2026-04-18:** Bổ sung 4 bảng mới sau khi review wireframes T8b.
+> - `brands`, `tacs`: Type Allocation Code management (wireframe `configuration-tac`)
+> - `batch_actions`, `batch_device_actions`: Replace concept `action_logs` cũ — tracking batch-level summary + per-device status để generate CSV error report on-demand từ S3
+> - `message_templates`: schema overhaul — thay `locale` bằng `notification_type` (FULLSCREEN/POPUP) + 6 cột lưu `icons` (3 slots × 2 fields) + `is_active` soft delete
+> - Tracking issue: [#55](https://github.com/congsinhv/fluxion/issues/55)
+
 ---
 
 ## 3.6 Thiết Kế Cơ Sở Dữ Liệu
@@ -31,6 +37,11 @@ erDiagram
 
     users ||--o{ chat_sessions : "user_id"
     chat_sessions ||--o{ chat_messages : "session_id"
+
+    brands ||--o{ tacs : "brand_id"
+    actions ||--o{ batch_actions : "action_id"
+    batch_actions ||--o{ batch_device_actions : "batch_id"
+    devices ||--o{ batch_device_actions : "device_id"
 
     services {
         smallint id PK
@@ -155,9 +166,58 @@ erDiagram
         uuid id PK
         varchar name
         text content
-        varchar locale
+        varchar notification_type
+        bool is_active
+        varchar notification_icon_path
+        varchar notification_icon_name
+        varchar header_icon_path
+        varchar header_icon_name
+        varchar additional_icon_path
+        varchar additional_icon_name
         timestamptz created_at
         timestamptz updated_at
+    }
+
+    brands {
+        serial id PK
+        varchar name UK
+        timestamptz created_at
+        timestamptz updated_at
+    }
+
+    tacs {
+        uuid id PK
+        varchar tac_code UK
+        varchar provisioning_type
+        int brand_id FK
+        varchar model
+        varchar marketing_name
+        timestamptz created_at
+        timestamptz updated_at
+    }
+
+    batch_actions {
+        uuid id PK
+        uuid batch_id UK
+        uuid action_id FK
+        varchar created_by
+        int total_devices
+        int error_count
+        varchar status
+        timestamptz created_at
+        timestamptz updated_at
+    }
+
+    batch_device_actions {
+        uuid id PK
+        uuid batch_id FK
+        uuid device_id FK
+        varchar status
+        varchar error_code
+        text error_message
+        timestamptz started_at
+        timestamptz finished_at
+        timestamptz created_at
     }
 ```
 
@@ -292,14 +352,89 @@ CREATE TABLE chat_messages (
 
 ```sql
 CREATE TABLE message_templates (
+    id                       UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    name                     VARCHAR(255) NOT NULL,
+    content                  TEXT NOT NULL,                 -- plain text, no rendering
+    notification_type        VARCHAR(20) NOT NULL,          -- FULLSCREEN | POPUP
+    is_active                BOOLEAN NOT NULL DEFAULT TRUE, -- soft delete
+    notification_icon_path   VARCHAR(512) NOT NULL,         -- S3 key / CDN URL
+    notification_icon_name   VARCHAR(255) NOT NULL,
+    header_icon_path         VARCHAR(512) NOT NULL,
+    header_icon_name         VARCHAR(255) NOT NULL,
+    additional_icon_path     VARCHAR(512) NOT NULL,
+    additional_icon_name     VARCHAR(255) NOT NULL,
+    created_at               TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at               TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+```
+
+**Resolver flow khi action có `messageTemplateId`:** resolver load `content` → gán vào `payload.messageContent` (plain string, as-is) → enqueue. Worker không rendering.
+
+### 3.6.2.9 brands + tacs (Type Allocation Code)
+
+```sql
+CREATE TABLE brands (
+    id          SERIAL PRIMARY KEY,
+    name        VARCHAR(255) NOT NULL UNIQUE,   -- "iPhone", "Galaxy", ...
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE tacs (
+    id                 UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    tac_code           VARCHAR(20) NOT NULL UNIQUE,     -- 8-digit code
+    provisioning_type  VARCHAR(50) NOT NULL,            -- "Apple", "Android"
+    brand_id           INT REFERENCES brands(id) ON DELETE SET NULL,
+    model              VARCHAR(100),                    -- "A2650"
+    marketing_name     VARCHAR(255),                    -- "iPhone 14 Pro"
+    created_at         TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at         TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Seed
+INSERT INTO brands (name) VALUES ('iPhone');
+INSERT INTO tacs (tac_code, provisioning_type, brand_id, model, marketing_name)
+  VALUES ('35387910', 'Apple', 1, 'A2650', 'iPhone 14 Pro');
+```
+
+### 3.6.2.10 batch_actions + batch_device_actions
+
+Batch-level tracking cho bulk execute action. 1 row trong `batch_actions` / batch; N rows trong `batch_device_actions` / batch. FE query `batch_actions` để hiện summary; gọi mutation `generateActionLogErrorReport(batchId)` để tạo CSV từ `batch_device_actions WHERE status=FAILED` → upload S3 → return pre-signed URL (TTL 5 phút).
+
+```sql
+CREATE TABLE batch_actions (
     id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    name            VARCHAR(255) NOT NULL,
-    content         TEXT NOT NULL,
-    locale          VARCHAR(10) NOT NULL DEFAULT 'vi',  -- vi, en
+    batch_id        UUID NOT NULL UNIQUE,
+    action_id       UUID NOT NULL REFERENCES actions(id),
+    created_by      VARCHAR(255) NOT NULL,           -- userId
+    total_devices   INT NOT NULL,
+    error_count     INT NOT NULL DEFAULT 0,
+    status          VARCHAR(20) NOT NULL,            -- IN_PROGRESS | COMPLETED | FAILED
     created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+CREATE TABLE batch_device_actions (
+    id             UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    batch_id       UUID NOT NULL REFERENCES batch_actions(batch_id) ON DELETE CASCADE,
+    device_id      UUID NOT NULL REFERENCES devices(id),
+    status         VARCHAR(20) NOT NULL,             -- PENDING | SUCCESS | FAILED
+    error_code     VARCHAR(100),
+    error_message  TEXT,
+    started_at     TIMESTAMPTZ,
+    finished_at    TIMESTAMPTZ,
+    created_at     TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
 ```
+
+**Status transitions:**
+- Resolver enqueue → `batch_actions.status = IN_PROGRESS`, all `batch_device_actions.status = PENDING`
+- Callback handler update từng device → `SUCCESS` / `FAILED`
+- Khi all devices done:
+  - `error_count = 0` → `COMPLETED`
+  - `error_count = total_devices` → `FAILED`
+  - Else → `COMPLETED` (không có PARTIAL_ERROR per design decision)
+- Timeout 1h: pending rows mark `FAILED`, batch → `FAILED`
 
 ---
 
@@ -331,7 +466,18 @@ CREATE INDEX idx_chat_sessions_user_id ON chat_sessions(user_id);
 CREATE INDEX idx_chat_messages_session ON chat_messages(session_id, created_at);
 
 -- message_templates
-CREATE INDEX idx_message_templates_locale ON message_templates(locale);
+CREATE INDEX idx_message_templates_notification_type ON message_templates(notification_type);
+CREATE INDEX idx_message_templates_is_active ON message_templates(is_active);
+
+-- tacs
+CREATE INDEX idx_tacs_tac_code ON tacs(tac_code);
+CREATE INDEX idx_tacs_brand_id ON tacs(brand_id);
+
+-- batch_actions
+CREATE INDEX idx_batch_actions_status ON batch_actions(status);
+CREATE INDEX idx_batch_actions_created_at ON batch_actions(created_at DESC);
+CREATE INDEX idx_batch_device_actions_batch_id ON batch_device_actions(batch_id);
+CREATE INDEX idx_batch_device_actions_status ON batch_device_actions(status);
 ```
 
 ---
@@ -353,6 +499,10 @@ CREATE INDEX idx_message_templates_locale ON message_templates(locale);
 | `chat_sessions` | Transactional | — | Slow |
 | `chat_messages` | Transactional | — | Medium |
 | `message_templates` | Config | — | Rare |
+| `brands` | Config | — | Static |
+| `tacs` | Config | — | Rare |
+| `batch_actions` | Transactional | — | Medium |
+| `batch_device_actions` | Transactional | — | Fast |
 
 ### 3.6.4.1 Device Data Separation
 
@@ -372,7 +522,7 @@ device_tokens        → Apple MDM protocol: push_token, push_magic, unlock_toke
 
 ## Kết Luận
 
-Schema cơ sở dữ liệu Fluxion MDM gồm **13 bảng** phân chia thành 3 nhóm chức năng với ranh giới rõ ràng. Nhóm **FSM Config** (services, states, policies, actions) mã hóa toàn bộ logic chuyển trạng thái thiết bị — đây là trái tim của DB-driven FSM, cho phép thay đổi transitions qua SQL mà không cần deploy lại code. Nhóm **Device Data** (devices, device_informations, device_tokens, action_executions, milestones) áp dụng nguyên tắc tách biệt Fluxion business data khỏi Apple MDM protocol data, tạo điều kiện cho OEM independence. Nhóm **User & Chat** (users, chat_sessions, chat_messages) hỗ trợ RBAC và conversation memory cho NLP chatbot.
+Schema cơ sở dữ liệu Fluxion MDM gồm **17 bảng** phân chia thành 4 nhóm chức năng với ranh giới rõ ràng. Nhóm **FSM Config** (services, states, policies, actions) mã hóa toàn bộ logic chuyển trạng thái thiết bị — đây là trái tim của DB-driven FSM, cho phép thay đổi transitions qua SQL mà không cần deploy lại code. Nhóm **Device Data** (devices, device_informations, device_tokens, action_executions, milestones) áp dụng nguyên tắc tách biệt Fluxion business data khỏi Apple MDM protocol data, tạo điều kiện cho OEM independence. Nhóm **User & Chat** (users, chat_sessions, chat_messages) hỗ trợ RBAC và conversation memory cho NLP chatbot.
 
 Các quyết định chuẩn hóa (normalization) đáng chú ý: `device_informations` và `device_tokens` là bảng riêng biệt (1-1 với devices) thay vì columns trong `devices` — phân tách tần suất cập nhật và nhóm quyền truy cập. `milestones` là append-only history table, không bao giờ UPDATE — đảm bảo audit trail bất biến. `action_executions.command_uuid` có UNIQUE constraint để match với Apple MDM CommandUUID, cho phép idempotent processing của duplicate SQS messages.
 
