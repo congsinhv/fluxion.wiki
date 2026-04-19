@@ -192,7 +192,7 @@ sequenceDiagram
     C->>Cog: authenticate (username/password)
     Cog-->>C: JWT token
 
-    C->>AS: mutation executeAction(...) + JWT
+    C->>AS: mutation assignAction(...) + JWT
     AS->>Cog: verify JWT
     Cog-->>AS: identity confirmed
     AS->>AR: invoke resolver (with identity context)

@@ -231,7 +231,7 @@ sequenceDiagram
     participant SNS2 as checkin-sns
     participant CK as checkin-handler λ
 
-    User->>API: mutation executeAction(deviceId, actionId)
+    User->>API: mutation assignAction(deviceId, actionId)
     API->>AR: resolve
 
     Note over AR,AT: BE Layer — Validate + Create

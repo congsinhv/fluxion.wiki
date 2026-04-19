@@ -69,7 +69,7 @@ Fluxion sử dụng **simplified CQRS** — tách command/query path tại mức
 #### Command Path (Write Side)
 
 ```
-GraphQL Mutation (executeAction)
+GraphQL Mutation (assignAction)
     → AppSync (Cognito auth)
     → action-resolver Lambda (validate + enqueue)
     → action-trigger-sqs
@@ -148,7 +148,7 @@ CQRS đảm bảo:
 ```mermaid
 flowchart TD
     subgraph Client
-        M["GraphQL Mutation\n(executeAction)"]
+        M["GraphQL Mutation\n(assignAction)"]
         Q["GraphQL Query\n(getDevices / getActions)"]
         S["GraphQL Subscription\n(onActionStatusChanged)"]
     end

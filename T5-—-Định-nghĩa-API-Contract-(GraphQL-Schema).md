@@ -5,6 +5,13 @@
 
 > **Numbering chính thức:** Mục 3.8 theo Master TOC
 
+> **Revision 2026-04-19:** Follow-up sau audit.
+> - Thêm mutation `generateIconUploadUrl` + type `IconUploadUrl` (pre-signed S3 PUT cho icon upload — Option A locked)
+> - `Icon.filePath` lưu S3 key (không full URL); FE compose qua CloudFront
+> - `ActionLog.errorCount` → COMPUTED field (không store trong batch_actions). Resolver COUNT từ `batch_device_actions`
+> - `ActionLog.status` semantics: reflect dispatch status (action-trigger publish SNS xong = COMPLETED), không track device execution callback
+> - Naming fix: các wiki khác đồng bộ sang `assignAction`/`assignBulkAction` (match live schema)
+>
 > **Revision 2026-04-18:** Bổ sung sau khi review wireframes React Dashboard (T8b).
 > - 2 enums mới: `ActionLogStatus`, `NotificationType`
 > - 7 types mới: `Brand`, `TAC`, `TACConnection`, `Icon`, `MessageTemplateIcon`, `ActionLog`, `ActionLogConnection`, `ActionLogErrorReport`, `ChatSessionConnection`
@@ -103,8 +110,14 @@ type Action {
 }
 
 type Icon {
-  filePath: String!         # S3 key / CDN URL
+  filePath: String!         # S3 key (e.g. "message-template-icons/abc.png"); FE compose CDN URL
   name: String!             # Original filename
+}
+
+type IconUploadUrl {
+  url: String!              # Pre-signed S3 PUT URL
+  filePath: String!         # S3 key FE sẽ submit sau khi upload
+  expiresAt: AWSDateTime!   # TTL 5 minutes
 }
 
 type MessageTemplateIcon {
@@ -162,8 +175,8 @@ type ActionLog {
   actionId: ID!
   created_by: String!      # userId
   totalDevices: Int!
-  errorCount: Int!         # FE tính successCount = totalDevices - errorCount
-  status: ActionLogStatus! # IN_PROGRESS | COMPLETED | FAILED
+  errorCount: Int!         # COMPUTED: COUNT(batch_device_actions WHERE error_code IS NOT NULL) — không store trong batch_actions
+  status: ActionLogStatus! # IN_PROGRESS | COMPLETED | FAILED — reflect dispatch status (action-trigger publish SNS xong = COMPLETED)
   created_at: AWSDateTime!
 }
 
@@ -522,6 +535,8 @@ type Mutation {
   updateService(id: Int!, input: UpdateServiceInput!): Service!
 
   # ─── message-template-resolver (ADMIN only) ───
+  # Pre-signed S3 PUT URL cho FE upload icon trực tiếp (Option A)
+  generateIconUploadUrl(fileName: String!, contentType: String!): IconUploadUrl!
   createMessageTemplate(input: CreateMessageTemplateInput!): MessageTemplate!
   updateMessageTemplate(id: ID!, input: UpdateMessageTemplateInput!): MessageTemplate!
   deleteMessageTemplate(id: ID!): Boolean!   # soft delete (set isActive=false)

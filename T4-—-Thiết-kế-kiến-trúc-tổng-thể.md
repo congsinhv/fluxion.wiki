@@ -235,7 +235,7 @@ graph TB
 ### 3.2.3.1 Command Flow (Lock Device)
 
 ```
-Admin → Dashboard → AppSync mutation executeAction(deviceId, actionId)
+Admin → Dashboard → AppSync mutation assignAction(deviceId, actionId)
   → action-resolver λ [validate: busy? valid transition?]
     → SQS (action-trigger-sqs)
       → action-trigger λ [INSERT action_executions: ACTION_PENDING, UPDATE devices]

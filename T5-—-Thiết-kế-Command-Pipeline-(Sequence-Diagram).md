@@ -7,8 +7,9 @@
 
 > **Revision 2026-04-18:** Cập nhật pipeline sau T8b review.
 > - `assignAction` thêm optional `messageTemplateId` → resolver load template content (plain string) → gán vào payload → worker pass-through không rendering
-> - Resolver tạo `batch_actions` + `batch_device_actions` rows khi enqueue (status=IN_PROGRESS/PENDING)
-> - Checkin-handler update `batch_device_actions.status` từng device → aggregate `batch_actions.status` khi batch hoàn tất (COMPLETED / FAILED — không có PARTIAL_ERROR)
+> - Resolver INSERT `batch_actions` (IN_PROGRESS) + N `batch_device_actions` (PENDING) khi enqueue
+> - `action-trigger` worker pick up từng device → publish SNS xong = UPDATE `batch_device_actions.status = SUCCESS`; invalid/dispatch fail = FAILED + error_code. Aggregate `batch_actions.status` khi tất cả rows done
+> - **Batch chỉ track DISPATCH outcome** (publish SNS), KHÔNG track device execution callback. Checkin-handler KHÔNG update batch tables
 > - Tracking: [#59](https://github.com/congsinhv/fluxion/issues/59)
 
 ---
@@ -71,6 +72,9 @@ sequenceDiagram
         AT->>RDS: INSERT action_executions (ACTION_PENDING, command_uuid)
         AT->>RDS: UPDATE devices SET assigned_action_id
         AT->>SNS1: publish {command_uuid, device_udid, push_token, push_magic, request_type, payload}
+        AT->>RDS: UPDATE batch_device_actions SET status=SUCCESS (dispatch OK)
+        Note right of AT: Nếu publish fail / device invalid → batch_device_actions.status=FAILED + error_code
+        AT->>RDS: UPDATE batch_actions.status=COMPLETED (khi tất cả rows done)
     end
 
     rect rgb(255, 248, 240)
@@ -101,11 +105,10 @@ sequenceDiagram
         SQS3->>CK: trigger
         CK->>RDS: SELECT action_executions WHERE command_uuid=...
         CK->>RDS: UPDATE action_executions SET status=ACTION_COMPLETED
-        CK->>RDS: UPDATE batch_device_actions SET status=SUCCESS, finished_at=NOW()
-        CK->>RDS: UPDATE batch_actions SET status=COMPLETED (nếu tất cả device xong)
         CK->>RDS: UPDATE devices SET current_policy_id, assigned_action_id=NULL
         CK->>RDS: INSERT milestones
         CK->>API: AppSync subscription: deviceStateChanged
+        Note right of CK: KHÔNG đụng batch_actions/batch_device_actions (đã finalize ở action-trigger)
     end
 
     API-->>User: subscription update: device locked ✓
@@ -209,7 +212,7 @@ sequenceDiagram
     participant SQS1 as action-trigger-sqs
     participant RDS as RDS PostgreSQL
 
-    User->>API: mutation executeBulkAction(deviceIds[], actionId)
+    User->>API: mutation assignBulkAction(deviceIds[], actionId)
     API->>AR: resolve
 
     loop for each deviceId

@@ -5,6 +5,11 @@
 
 > **Numbering chính thức:** Mục 3.6 theo Master TOC
 
+> **Revision 2026-04-19:** Follow-up audit.
+> - Bỏ column `error_count` trong `batch_actions` (errorCount COMPUTED ở GraphQL resolver, không store)
+> - Clarify batch semantics: track DISPATCH outcome (action-trigger publish SNS), không track device execution callback
+> - Bỏ timeout logic (không cần — dispatch synchronous)
+>
 > **Revision 2026-04-18:** Bổ sung 4 bảng mới sau khi review wireframes T8b.
 > - `brands`, `tacs`: Type Allocation Code management (wireframe `configuration-tac`)
 > - `batch_actions`, `batch_device_actions`: Replace concept `action_logs` cũ — tracking batch-level summary + per-device status để generate CSV error report on-demand từ S3
@@ -202,7 +207,6 @@ erDiagram
         uuid action_id FK
         varchar created_by
         int total_devices
-        int error_count
         varchar status
         timestamptz created_at
         timestamptz updated_at
@@ -399,7 +403,7 @@ INSERT INTO tacs (tac_code, provisioning_type, brand_id, model, marketing_name)
 
 ### 3.6.2.10 batch_actions + batch_device_actions
 
-Batch-level tracking cho bulk execute action. 1 row trong `batch_actions` / batch; N rows trong `batch_device_actions` / batch. FE query `batch_actions` để hiện summary; gọi mutation `generateActionLogErrorReport(batchId)` để tạo CSV từ `batch_device_actions WHERE status=FAILED` → upload S3 → return pre-signed URL (TTL 5 phút).
+Batch-level tracking cho bulk assign action. 1 row trong `batch_actions` / batch; N rows trong `batch_device_actions` / batch (chỉ device có error khi dispatch). FE query `batch_actions` → summary; mutation `generateActionLogErrorReport(batchId)` tạo CSV từ `batch_device_actions WHERE error_code IS NOT NULL` → upload S3 → pre-signed URL (TTL 5 phút). `errorCount` ở GraphQL được COMPUTED dynamic từ COUNT, không store column trong `batch_actions`.
 
 ```sql
 CREATE TABLE batch_actions (
@@ -408,7 +412,6 @@ CREATE TABLE batch_actions (
     action_id       UUID NOT NULL REFERENCES actions(id),
     created_by      VARCHAR(255) NOT NULL,           -- userId
     total_devices   INT NOT NULL,
-    error_count     INT NOT NULL DEFAULT 0,
     status          VARCHAR(20) NOT NULL,            -- IN_PROGRESS | COMPLETED | FAILED
     created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -418,8 +421,8 @@ CREATE TABLE batch_device_actions (
     id             UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     batch_id       UUID NOT NULL REFERENCES batch_actions(batch_id) ON DELETE CASCADE,
     device_id      UUID NOT NULL REFERENCES devices(id),
-    status         VARCHAR(20) NOT NULL,             -- PENDING | SUCCESS | FAILED
-    error_code     VARCHAR(100),
+    status         VARCHAR(20) NOT NULL,             -- PENDING | SUCCESS | FAILED (dispatch outcome)
+    error_code     VARCHAR(100),                     -- NULL nếu dispatch thành công
     error_message  TEXT,
     started_at     TIMESTAMPTZ,
     finished_at    TIMESTAMPTZ,
@@ -427,14 +430,16 @@ CREATE TABLE batch_device_actions (
 );
 ```
 
-**Status transitions:**
-- Resolver enqueue → `batch_actions.status = IN_PROGRESS`, all `batch_device_actions.status = PENDING`
-- Callback handler update từng device → `SUCCESS` / `FAILED`
-- Khi all devices done:
-  - `error_count = 0` → `COMPLETED`
-  - `error_count = total_devices` → `FAILED`
-  - Else → `COMPLETED` (không có PARTIAL_ERROR per design decision)
-- Timeout 1h: pending rows mark `FAILED`, batch → `FAILED`
+**Status semantics (dispatch-only, không track device callback):**
+- `action-resolver` INSERT `batch_actions.status = IN_PROGRESS` + N rows `batch_device_actions.status = PENDING`
+- `action-trigger` worker pick up từng device SQS message:
+  - Valid (publish SNS → `apple-process-action-sqs` thành công) → `batch_device_actions.status = SUCCESS`
+  - Invalid (device offline, không có push_token, invalid transition…) → `batch_device_actions.status = FAILED` + `error_code` + `error_message`
+- Khi tất cả rows done:
+  - 0 errors → `batch_actions.status = COMPLETED`
+  - All errors → `batch_actions.status = FAILED`
+  - Mixed → `batch_actions.status = COMPLETED` (không có PARTIAL_ERROR)
+- **Không cần timeout** — dispatch là synchronous, không phụ thuộc device callback. Device execution status track riêng qua `action_executions` + `milestones`.
 
 ---
 
