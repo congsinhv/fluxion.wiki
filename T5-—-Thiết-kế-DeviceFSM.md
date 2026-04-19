@@ -60,7 +60,7 @@ stateDiagram-v2
 | T5  | `unlock`            | locked                     | active              | `role ∈ {admin, operator}` AND `action.from_state_id == device.state_id` | Send APNS unlock command, update state, log audit                |
 | T6  | `send_message`      | active                     | active *(internal)* | `action.from_state_id == device.state_id`                                | Send APNS push message, **không đổi state**, log                 |
 | T7  | `lock_message`      | locked                     | locked *(internal)* | `action.from_state_id == device.state_id`                                | Send message hiển thị trên lock screen, **không đổi state**, log |
-| T8  | `release`           | * *(any)*                  | released            | `role ∈ {admin, operator}`                                               | Unenroll device, clear profiles, update state, log audit         |
+| T8  | `release`           | active, locked             | released            | `role ∈ {admin, operator}`                                               | **Trigger: khách hoàn tất hợp đồng trả góp** (graduation). Unenroll MDM profile, máy thành sở hữu 100% khách. KHÔNG wipe data của khách. Log audit |
 
 
 > **Lưu ý:** Transitions không hardcode trong code. Chúng được biểu diễn thông qua quan hệ giữa các bảng `state`, `action`, và `policy` trong database — xem mục 3.4.5.
@@ -99,7 +99,7 @@ stateDiagram-v2
 | enrolled   | `log_transition`                                         | Ghi device_events                                       |
 | active     | `log_transition`, `notify_dashboard`                     | Ghi event + push AppSync subscription                   |
 | locked     | `log_transition`, `notify_dashboard`                     | Ghi event + push subscription + update action_execution |
-| released   | `log_transition`, `notify_dashboard`, `cleanup_profiles` | Ghi event + clear assigned profiles + unenroll          |
+| released   | `log_transition`, `notify_dashboard`, `unenroll_mdm` | Ghi event + unenroll MDM profile (KHÔNG wipe data — graduation khi khách trả góp xong) |
 
 
 ### Internal Transition Actions

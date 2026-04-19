@@ -205,7 +205,7 @@ Chatbot MDM cần mang theo trong context:
 | "mở khóa thiết bị X" | device_id | mutation `unlockDevice(id)` | — |
 | "khởi động lại thiết bị X" | device_id | mutation `restartDevice(id)` | — |
 | "xóa dữ liệu thiết bị X" | device_id | mutation `wipeDevice(id)` | **CAO** |
-| "thu hồi thiết bị X" | device_id | mutation `releaseDevice(id)` | **CAO** |
+| "kết thúc quản lý thiết bị X" / "hoàn tất hợp đồng thiết bị X" | device_id | mutation `releaseDevice(id)` | **CAO** (terminal — không revert được) |
 | "liệt kê thiết bị đang [state]" | state | query `listDevices(state)` | — |
 | "thông tin thiết bị X" | device_id | query `getDevice(id)` | — |
 | "thống kê theo trạng thái" | — | query `deviceStatsByState()` | — |

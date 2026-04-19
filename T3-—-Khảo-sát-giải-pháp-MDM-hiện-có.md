@@ -11,6 +11,8 @@
 
 Chương này khảo sát và phân tích các giải pháp Mobile Device Management (MDM) tiêu biểu trên thị trường, từ đó xác định khoảng trống (*gap*) mà Fluxion hướng đến giải quyết. Ba giải pháp được chọn đại diện cho ba phân khúc: thương mại Apple-chuyên biệt (Jamf Pro), thương mại đa nền tảng (Microsoft Intune), và mã nguồn mở (MicroMDM). Ngoài ra, ba giải pháp bổ sung — Fleet, Mosyle, Kandji — được khảo sát ngắn gọn để mở rộng phổ so sánh.
 
+**Định vị khác biệt của Fluxion:** Các giải pháp hiện có (Jamf, Intune, MicroMDM, v.v.) đều target **enterprise BYOD / giáo dục** — tức là quản lý thiết bị của nhân viên/sinh viên đang sử dụng trong tổ chức. Fluxion ngược lại, target **thị trường điện thoại trả góp / cho thuê tại Việt Nam** (FPT Shop, Thế Giới Di Động, MobiFone, Viettel Post): công ty là chủ sở hữu pháp lý của máy cho đến khi khách trả đủ, và cần công cụ khoá máy từ xa để ép khách thanh toán. Đây là bài toán **financial risk mitigation**, không phải bài toán **IT policy enforcement** — dẫn tới thiết kế FSM khác (`locked` + popup nhắc nợ + `release` khi hoàn tất hợp đồng = graduation), không có chức năng remote wipe làm default như các giải pháp enterprise.
+
 ---
 
 ## 2.9.2 Jamf Pro

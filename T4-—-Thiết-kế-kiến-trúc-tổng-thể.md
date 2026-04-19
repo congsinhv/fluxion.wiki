@@ -260,7 +260,7 @@ Admin → Dashboard → AppSync mutation assignAction(deviceId, actionId)
 | Event | Source | checkin-handler Action |
 |-------|--------|----------------------|
 | `DEVICE_TOKEN_UPDATE` | Device TokenUpdate check-in | UPSERT `device_tokens` (push_token, push_magic, unlock_token) |
-| `DEVICE_RELEASED` | Device CheckOut (MDM profile removed) | UPDATE `devices` → Released policy |
+| `DEVICE_RELEASED` | Device CheckOut (MDM profile removed) — trigger khi khách hoàn tất hợp đồng trả góp (graduation) | UPDATE `devices` → Released policy; data khách giữ nguyên |
 | `ACTION_COMPLETED` | Device Status=Acknowledged | UPDATE `action_executions` + `devices.current_policy_id` + INSERT `milestones` |
 | `ACTION_FAILED` | Device Status=Error | UPDATE `action_executions` → FAILED, clear `assigned_action_id` |
 

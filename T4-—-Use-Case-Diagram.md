@@ -103,7 +103,7 @@ graph LR
 | UC3 | Unlock Device | Admin, Operator | Gửi lệnh mở khóa; FSM: locked → active |
 | UC4 | Send Message | Admin, Operator | Gửi push message tới device; internal transition (state không đổi, chỉ khi active) |
 | UC5 | Lock Message | Admin, Operator | Gửi message hiển thị trên lock screen; internal transition (state không đổi, chỉ khi device `locked`) |
-| UC6 | Release Device | Admin, Operator | Thu hồi thiết bị; FSM: * → released (wildcard) |
+| UC6 | Release Device | Admin, Operator | **Kết thúc quản lý khi khách hoàn tất hợp đồng trả góp** (graduation) — unenroll MDM profile, máy trở thành 100% sở hữu khách, data giữ nguyên. FSM: `active`/`locked` → `released` (terminal) |
 | UC7 | Query Devices | Admin, Operator | Truy vấn danh sách thiết bị theo state, search, filter |
 | UC8 | View Device Detail | Admin, Operator | Xem thông tin chi tiết: serial, OS, state, history |
 

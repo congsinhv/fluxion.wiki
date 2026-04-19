@@ -5,6 +5,18 @@
 
 Chương này trình bày nền tảng lý thuyết cho hệ thống Fluxion MDM, bao gồm: tổng quan về Quản lý Thiết bị Di động (MDM), kiến trúc phần mềm (EDA, Microservices, Serverless, Cloud-Native), design patterns (Saga, CQRS, FSM), ứng dụng Mô hình Ngôn ngữ Lớn (LLM) cho trợ lý thông minh, và khảo sát giải pháp MDM hiện có trên thị trường.
 
+### Bối cảnh ứng dụng: Điện thoại trả góp / cho thuê doanh nghiệp
+
+Fluxion được thiết kế cho **use case cốt lõi**: quản lý điện thoại trả góp / cho thuê tại thị trường Việt Nam (FPT Shop, Thế Giới Di Động, MobiFone, Viettel Post, v.v.). Vấn đề thực tế: công ty bán iPhone trả góp 24 tháng, nếu khách ngừng trả nhưng đã cầm máy → công ty mất cả máy lẫn tiền (~$1,000/máy × hàng nghìn máy = rủi ro thất thoát > $10M/năm).
+
+**Fluxion giải quyết:**
+- Push MDM profile vào máy trước khi giao khách → kích hoạt vòng đời `idle → registered → enrolled → active`
+- Khách đóng đủ hàng tháng → giữ `active`; khách trễ hạn → admin lock từ xa (`active → locked`) kèm popup fullscreen nhắc nợ
+- Khách thanh toán → admin unlock (`locked → active`), khách dùng tiếp bình thường, data giữ nguyên
+- Khách hoàn thành đủ kỳ trả góp (24/24) → hệ thống `release` → unenroll MDM → máy thành 100% sở hữu khách (graduation, không wipe data)
+
+Các mục trong chương này — từ kiến trúc hướng sự kiện tới Finite State Machine — đều phục vụ trực tiếp workflow trên. Các tính năng phụ (compliance audit, enterprise BYOD, anomaly detection) là value-add bonus nhưng không phải target chính.
+
 ---
 
 ## Mục Lục Chương 2 (Master)

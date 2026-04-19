@@ -93,8 +93,8 @@ DeviceFSM của Fluxion sử dụng FSM phẳng (*flat FSM*) với guard conditi
 | **Registered** | Đã đăng ký MDM, chưa hoàn tất enrollment | `Checkin` |
 | **Enrolled** | Đang trong quá trình enrollment | `Activate` |
 | **Active** | Đã enrolled đầy đủ, đang hoạt động bình thường | `Lock`, `Send Message`, `Release`, `Deregister` |
-| **Locked** | Bị khóa bởi admin (mất/trộm/vi phạm chính sách) | `Unlock`, `Lock Message`, `Release`, `Deregister` |
-| **Released** | Đã loại khỏi quản lý MDM | *(terminal — không có transition ra)* |
+| **Locked** | Bị khóa bởi admin (khách trốn trả trả góp / mất / trộm) | `Unlock`, `Lock Message`, `Release`, `Deregister` |
+| **Released** | Đã unenroll MDM — **trigger khi khách hoàn thành hợp đồng trả góp** (positive outcome). Data của khách giữ nguyên, máy trở thành 100% sở hữu khách | *(terminal — không có transition ra)* |
 
 *Bảng 2.7.3: DeviceFSM states trong Fluxion*
 
@@ -314,4 +314,4 @@ Mô hình Harel Statechart (1987) mở rộng FSM phẳng với khả năng phâ
 
 2. **Concurrent states** ✅ — Khi device `locked`, admin **không được phép** push `notify`. Guard condition `device.state == 'active'` loại bỏ hoàn toàn trường hợp này — thiết bị bị lock là thiết bị mất/trộm/vi phạm, không cần gửi notification.
 
-3. **History states** ✅ — `released` là **terminal state** không thể quay lại. Nếu muốn re-enroll, phải **xóa device khỏi hệ thống Fluxion** rồi tạo lại device mới (new `device_id`). Không cần track history state — `released` đồng nghĩa với "thiết bị không còn trong quản lý MDM".
+3. **History states** ✅ — `released` là **terminal state** không thể quay lại. Trigger chính: khách **hoàn thành hợp đồng trả góp** → máy tự unenroll, trở thành sở hữu 100% của khách (graduation). Nếu sau này khách muốn mua máy trả góp tiếp, tạo `device_id` mới. Không cần track history state.

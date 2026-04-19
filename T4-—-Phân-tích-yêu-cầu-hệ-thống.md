@@ -30,7 +30,7 @@
 | FR1.4 | Remote Unlock | Admin/Operator gửi lệnh mở khóa thiết bị |
 | FR1.5 | Remote Send Message | Gửi thông báo push tới thiết bị (internal transition — không đổi state, chỉ khi device `active`) |
 | FR1.6 | Remote Lock Message | Gửi message hiển thị trên lock screen của thiết bị đang locked (internal transition — không đổi state, chỉ khi device `locked`) |
-| FR1.7 | Device Release | Admin thu hồi thiết bị khỏi quản lý (wildcard — từ bất kỳ state nào) |
+| FR1.7 | Device Release | Khách hoàn tất hợp đồng trả góp → unenroll MDM, máy trở thành 100% sở hữu khách (graduation). Data của khách giữ nguyên, chỉ bỏ MDM profile. Trigger từ `active`/`locked` → `released` (terminal) |
 | FR1.8 | Device Query | Truy vấn thông tin thiết bị theo ID, trạng thái, hoặc điều kiện lọc |
 | FR1.9 | Device Inventory | Thu thập và hiển thị thông tin: serial, OS version, model, last check-in |
 
@@ -185,7 +185,7 @@
 | `unlock` | unlock | locked | active | Mở khóa thiết bị |
 | `send_message` | send_message | active | active *(internal)* | Gửi push message, không đổi state |
 | `lock_message` | lock_message | locked | locked *(internal)* | Gửi message hiển thị trên lock screen, không đổi state |
-| `release` | release | * *(any)* | released | Thu hồi thiết bị khỏi quản lý |
+| `release` | release | active, locked | released | Khách hoàn tất hợp đồng — unenroll MDM, máy thành sở hữu 100% khách (graduation) |
 
 ---
 
