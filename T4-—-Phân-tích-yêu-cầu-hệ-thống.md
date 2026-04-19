@@ -84,7 +84,9 @@
 | FR6.2 | Actions Config | Admin quản lý actions, transitions giữa states |
 | FR6.3 | Policy Config | Admin quản lý policies (name, color, state, service) |
 | FR6.4 | Service Config | Admin bật/tắt service types |
-| FR6.5 | Message Templates | Admin tạo, sửa, xóa message templates (hỗ trợ đa ngôn ngữ: vi, en) |
+| FR6.5 | Message Templates | Admin tạo, sửa, xóa message templates (notification type: FULLSCREEN/POPUP; 3 icon slots; soft delete) |
+| FR6.6 | TAC Management | Admin quản lý Type Allocation Codes (tac, provisioning type, brand, model, marketing name) phục vụ device identification |
+| FR6.7 | Action Logs | Admin xem batch action execution logs (batchId, status, error count); download pre-signed S3 CSV error report |
 
 ---
 
@@ -158,7 +160,7 @@
 | **FR3** Dashboard | React + Tailwind | Subscriptions (onStateChange) | All resolvers | — | — | All tables | — |
 | **FR4** NLP Chatbot | Chat UI component | Mutation (sendChatMessage) | chat-handler Lambda | — | — | chat_sessions, chat_messages | LLM API (GPT-4o mini) |
 | **FR5** RBAC | Login, user management | Cognito authorizer | All (JWT validation) | — | — | users | AWS Cognito |
-| **FR6** Configuration | Configuration page | Mutations | platform-resolver | — | — | states, policies, actions, services, message_templates | — |
+| **FR6** Configuration | Configuration page | Queries, Mutations | platform-resolver, message-template-resolver, tac-resolver, action-log-resolver | — | — | states, policies, actions, services, message_templates, brands, tacs, batch_actions, batch_device_actions | S3 (error report CSV) |
 
 ---
 
