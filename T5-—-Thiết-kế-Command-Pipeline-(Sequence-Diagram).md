@@ -5,6 +5,12 @@
 
 > **Numbering chính thức:** Mục 3.7 theo Master TOC
 
+> **Revision 2026-04-18:** Cập nhật pipeline sau T8b review.
+> - `assignAction` thêm optional `messageTemplateId` → resolver load template content (plain string) → gán vào payload → worker pass-through không rendering
+> - Resolver tạo `batch_actions` + `batch_device_actions` rows khi enqueue (status=IN_PROGRESS/PENDING)
+> - Checkin-handler update `batch_device_actions.status` từng device → aggregate `batch_actions.status` khi batch hoàn tất (COMPLETED / FAILED — không có PARTIAL_ERROR)
+> - Tracking: [#59](https://github.com/congsinhv/fluxion/issues/59)
+
 ---
 
 ## 3.7 Thiết Kế Command Pipeline
@@ -50,11 +56,16 @@ sequenceDiagram
 
     rect rgb(240, 248, 255)
         Note over AR,AT: BE Layer — Step 1-2
-        User->>API: mutation executeAction(deviceId, actionId)
+        User->>API: mutation assignAction(deviceId, actionId, messageTemplateId?)
         API->>AR: resolve
         AR->>RDS: SELECT device, action (validate)
-        AR->>SQS1: enqueue {deviceId, actionId}
-        AR-->>API: return { executionId, status: PENDING }
+        opt messageTemplateId set
+            AR->>RDS: SELECT content, is_active FROM message_templates
+            AR->>AR: payload.messageContent = template.content (plain, no rendering)
+        end
+        AR->>RDS: INSERT batch_actions (status=IN_PROGRESS) + batch_device_actions (status=PENDING)
+        AR->>SQS1: enqueue {batchId, deviceId, actionId, payload}
+        AR-->>API: return { executionId, batchId, status: PENDING }
 
         SQS1->>AT: trigger
         AT->>RDS: INSERT action_executions (ACTION_PENDING, command_uuid)
@@ -90,6 +101,8 @@ sequenceDiagram
         SQS3->>CK: trigger
         CK->>RDS: SELECT action_executions WHERE command_uuid=...
         CK->>RDS: UPDATE action_executions SET status=ACTION_COMPLETED
+        CK->>RDS: UPDATE batch_device_actions SET status=SUCCESS, finished_at=NOW()
+        CK->>RDS: UPDATE batch_actions SET status=COMPLETED (nếu tất cả device xong)
         CK->>RDS: UPDATE devices SET current_policy_id, assigned_action_id=NULL
         CK->>RDS: INSERT milestones
         CK->>API: AppSync subscription: deviceStateChanged

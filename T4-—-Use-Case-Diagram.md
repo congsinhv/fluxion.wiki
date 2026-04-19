@@ -58,6 +58,13 @@ graph LR
         UC17[Manage Users]
     end
 
+    subgraph "Configuration"
+        UC21[Manage Message Templates]
+        UC22[Manage TACs]
+        UC23[View Action Logs]
+        UC24[Download Error Report]
+    end
+
     subgraph "System Operations"
         UC18[Process Device Check-in]
         UC19[Retry Failed Commands]
@@ -69,12 +76,14 @@ graph LR
     ADMIN --> UC12 & UC13
     ADMIN --> UC14 & UC15
     ADMIN --> UC16 & UC17
+    ADMIN --> UC21 & UC22 & UC23 & UC24
 
     OPERATOR --> UC2 & UC3 & UC4 & UC5 & UC7 & UC8
     OPERATOR --> UC9 & UC10
     OPERATOR --> UC12 & UC13
     OPERATOR --> UC14 & UC15
     OPERATOR --> UC16
+    OPERATOR --> UC23 & UC24
 
     DEVICE --> UC18
 
@@ -135,6 +144,15 @@ graph LR
 | UC19 | Retry Failed Commands | System | SQS tự động retry message thất bại (maxReceiveCount=3) |
 | UC20 | Process DLQ | System | Xử lý messages trong Dead Letter Queue; alert ops |
 
+### Configuration
+
+| UC | Tên | Actor(s) | Mô tả |
+|----|-----|---------|-------|
+| UC21 | Manage Message Templates | Admin | CRUD MessageTemplate (name, content, notificationType FULLSCREEN/POPUP, 3 icons); dùng trong `assignAction.messageTemplateId` |
+| UC22 | Manage TACs | Admin | CRUD TAC (tac 8-digit, provisioningType, brand, model, marketingName) phục vụ device identification |
+| UC23 | View Action Logs | Admin, Operator | Xem batch action execution summary (batchId, status, totalDevices, errorCount) |
+| UC24 | Download Error Report | Admin, Operator | Gọi `generateActionLogErrorReport(batchId)` → nhận pre-signed S3 URL → download CSV (deviceId, errorCode, message) |
+
 ---
 
 ## 3.3.3 Use Case Descriptions (Brief Format)
@@ -185,6 +203,10 @@ graph LR
 | UC18 Check-in | — | — | ✅ | — |
 | UC19 Retry | — | — | — | ✅ |
 | UC20 DLQ | — | — | — | ✅ |
+| UC21 Manage Templates | ✅ | — | — | — |
+| UC22 Manage TACs | ✅ | — | — | — |
+| UC23 View Action Logs | ✅ | ✅ | — | — |
+| UC24 Download Error Report | ✅ | ✅ | — | — |
 
 ---
 

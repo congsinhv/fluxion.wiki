@@ -40,6 +40,9 @@ graph TB
         DR[device-resolver λ]
         UPR[upload-resolver λ]
         AR[action-resolver λ]
+        MTR[message-template-resolver λ]
+        TR[tac-resolver λ]
+        ALR[action-log-resolver λ]
     end
 
     subgraph "BE Layer — Workers"
@@ -64,6 +67,7 @@ graph TB
 
     subgraph "Data Layer"
         RDS[(RDS PostgreSQL)]
+        S3_ERR[(S3 error-reports)]
     end
 
     LLM -.-> CH
@@ -71,11 +75,12 @@ graph TB
     CLIENT --> COGNITO
     COGNITO -->|JWT| APPSYNC
 
-    APPSYNC --> CH & UR & PR & DR & UPR & AR
+    APPSYNC --> CH & UR & PR & DR & UPR & AR & MTR & TR & ALR
 
     UPR --> SQS_UP --> UP --> RDS
     AR --> SQS_AT --> AT --> RDS
-    CH & UR & PR & DR --> RDS
+    CH & UR & PR & DR & MTR & TR & ALR --> RDS
+    ALR --> S3_ERR
 
     AT -->|publish| SNS
     SNS --> SQS_OEM --> OEM_L
@@ -111,10 +116,13 @@ graph TB
 |--------|---------|
 | `chat-resolver` | Process chat → LLM (GPT-4o mini) → tool calls → response |
 | `user-resolver` | CRUD users, role management |
-| `platform-resolver` | Platform-level queries (stats, aggregates) |
+| `platform-resolver` | Platform config (states, policies, actions, services) |
 | `device-resolver` | CRUD devices, query by state/ID |
 | `upload-resolver` | Validate upload request + enqueue to SQS |
-| `action-resolver` | Validate action + enqueue to SQS |
+| `action-resolver` | Validate action (+ load MessageTemplate khi có messageTemplateId) + enqueue to SQS; tạo batch_actions/batch_device_actions rows |
+| `message-template-resolver` | CRUD MessageTemplate (name, content, notificationType, icons) |
+| `tac-resolver` | CRUD TAC + Brand (Type Allocation Code management) |
+| `action-log-resolver` | Query batch_actions; mutation `generateActionLogErrorReport` → render CSV → upload S3 → return pre-signed URL |
 
 #### BE Layer — Lambda Workers
 | Lambda | Trigger | Vai trò |
@@ -152,8 +160,8 @@ graph TB
 #### Data Layer
 | Store | Dịch vụ | Dữ liệu |
 |-------|--------|---------|
-| PostgreSQL | RDS db.t3.micro | devices, device_informations, device_tokens, users, action_executions, milestones, chat |
-| S3 | S3 Standard | Terraform state, static assets |
+| PostgreSQL | RDS db.t3.micro | devices, device_informations, device_tokens, users, action_executions, milestones, chat, message_templates, brands, tacs, batch_actions, batch_device_actions |
+| S3 | S3 Standard | Terraform state, static assets, action log error reports (`action-log-errors/{batchId}.csv` — pre-signed URL download, TTL 5 min) |
 
 ---
 
@@ -285,7 +293,7 @@ Dashboard (React) → AppSync WebSocket → subscribe onDeviceStateChange
 
 Kiến trúc tổng thể Fluxion MDM được thiết kế theo mô hình **3 lớp phân tách nghiêm ngặt** (UI, BE, OEM), toàn bộ triển khai trên nền tảng serverless AWS. Nguyên tắc cốt lõi — BE chỉ biết DB, OEM chỉ biết 3rd party, giao tiếp qua SNS/SQS events — đảm bảo tính độc lập giữa các lớp và khả năng thay thế từng thành phần mà không ảnh hưởng toàn hệ thống. Mỗi lựa chọn công nghệ có lý do rõ ràng: AppSync cho real-time subscriptions, Lambda cho pay-per-use scaling, RDS Proxy cho connection pooling, và API Gateway làm điểm tập trung toàn bộ HTTPS traffic (loại bỏ NAT Gateway cho Lambda).
 
-Sơ đồ Component Diagram thể hiện 6 Lambda resolvers, 3 Lambda workers, 5 SQS queues, 1 SNS topic, và 1 OEM layer xử lý Apple MDM protocol. Deployment Diagram với 9 Terraform modules đảm bảo hạ tầng reproducible và có thể tái tạo hoàn toàn từ code. Các luồng dữ liệu chính (Command Flow, Checkin Events, Chat Flow, Real-time Subscription) được thiết kế theo Choreography Saga pattern — không có điểm điều phối tập trung (orchestrator), giảm thiểu single point of failure.
+Sơ đồ Component Diagram thể hiện 9 Lambda resolvers (6 core + 3 admin: message-template, tac, action-log), 3 Lambda workers, 5 SQS queues, 1 SNS topic, và 1 OEM layer xử lý Apple MDM protocol. Deployment Diagram với 9 Terraform modules đảm bảo hạ tầng reproducible và có thể tái tạo hoàn toàn từ code. Các luồng dữ liệu chính (Command Flow, Checkin Events, Chat Flow, Real-time Subscription) được thiết kế theo Choreography Saga pattern — không có điểm điều phối tập trung (orchestrator), giảm thiểu single point of failure.
 
 Kiến trúc này cân bằng giữa độ phức tạp cần thiết để minh chứng Event-Driven Architecture và nguyên tắc KISS phù hợp với quy mô đồ án tốt nghiệp. Chi phí vận hành ước tính dưới $50/tháng cho fleet 100 thiết bị, đáp ứng NFR5 về Cost Efficiency.
 
