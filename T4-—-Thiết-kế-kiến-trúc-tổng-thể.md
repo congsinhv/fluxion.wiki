@@ -5,13 +5,15 @@
 > **Issue:** [#21 — Thiết kế kiến trúc tổng thể (Component Diagram)](https://github.com/congsinhv/fluxion/issues/21)
 > **Tuần:** 4 | **14/04 – 20/04/2026**
 
+> **Scope correction 2026-05-11:** Trang này nên được đọc theo active thesis scope là **Android-only**. Các thành phần iOS / APNS / chatbot trong phần lịch sử bên dưới không còn là active MVP path.
+
 ---
 
 ## 3.2.1 Component Diagram
 
 ### 3.2.1.1 Tổng Quan Kiến Trúc
 
-Fluxion được thiết kế theo kiến trúc **100% serverless, event-driven** trên AWS, chia thành **3 lớp chính**: UI, BE (Backend), OEM (Original Equipment Manufacturer — 3rd party integration).
+Fluxion được thiết kế theo kiến trúc **100% serverless, event-driven** trên AWS, chia thành **3 lớp chính**: UI, BE (Backend), Android client / command transport.
 
 ![Kiến trúc tổng thể Fluxion MDM](diagrams/fluxion-architecture-page1.png)
 
